@@ -239,11 +239,15 @@ function totalDuration(game, opts) {
 async function pickEncoderConfig(width, height) {
   if (!('VideoEncoder' in window)) return null;
   const base = { width, height, framerate: FPS, latencyMode: 'quality' };
-  // ~200 kbps at 720 px: clean squares, ~9 KB per second of video (the board is mostly static)
-  const bitrate = Math.max(120_000, Math.round(width * height * 0.34));
+  // Constant-quality mode keeps every frame sharp. Bitrate-targeted modes starve the frames
+  // where pieces move and leave blocky, blurry squares, so they are only a fallback, set generously.
+  const bitrate = Math.round(width * height * 1.7); // ~1 Mbps at 720 px
+  const vp9 = 'vp09.00.40.08';
   const candidates = [
-    { codec: 'vp09.00.40.08', mux: 'V_VP9', bitrate, bitrateMode: 'variable' },
-    { codec: 'vp09.00.40.08', mux: 'V_VP9', bitrate },
+    { codec: vp9, mux: 'V_VP9', bitrateMode: 'quantizer', hardwareAcceleration: 'prefer-software' },
+    { codec: vp9, mux: 'V_VP9', bitrateMode: 'quantizer' },
+    { codec: vp9, mux: 'V_VP9', bitrate, bitrateMode: 'variable', hardwareAcceleration: 'prefer-software' },
+    { codec: vp9, mux: 'V_VP9', bitrate },
     { codec: 'vp8', mux: 'V_VP8', bitrate: Math.round(bitrate * 1.5) },
   ];
   for (const c of candidates) {
@@ -270,6 +274,9 @@ async function encodeWebCodecs(renderer, game, opts, onProgress, signal) {
     error: (e) => { error = e; },
   });
   encoder.configure(config);
+  // VP9 quantizer runs 0 (best) to 63. 40 measured ~48 dB PSNR against the canvas: visually clean,
+  // while lower values add size for differences you can't see.
+  const frameOpts = config.bitrateMode === 'quantizer' ? { vp9: { quantizer: 40 } } : {};
 
   const total = totalDuration(game, opts);
   let time = 0;
@@ -280,7 +287,7 @@ async function encodeWebCodecs(renderer, game, opts, onProgress, signal) {
     const frame = new VideoFrame(renderer.canvas, {
       timestamp: Math.round(time * 1e6), duration: Math.round(duration * 1e6),
     });
-    encoder.encode(frame, { keyFrame: key });
+    encoder.encode(frame, { ...frameOpts, keyFrame: key });
     frame.close();
     time += duration;
     if (encoder.encodeQueueSize > 8) {

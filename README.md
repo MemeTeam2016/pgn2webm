@@ -10,7 +10,7 @@ last-move highlight, a red glow on a king in check, and player name bars.
 Paste a PGN (or open / drop a `.pgn` file), pick the options and press **Make video**.
 Everything runs in your browser; nothing is uploaded. A PGN with several games gives one video per game.
 
-- **Board size**: 480, 720 (recommended) or 1080 px. At 720 px a 40-second game is about 340 KB.
+- **Board size**: 480, 720 (recommended) or 1080 px. At 720 px a game takes roughly 20 KB per second of video (a 40-move game is about 1.6 MB).
 - **Seconds per move**, **hold on the final position**, **theme**, **view from Black's side**, **slide pieces**.
 
 Videos are encoded with WebCodecs (VP9), so they're made much faster than real time in Chrome, Edge,
