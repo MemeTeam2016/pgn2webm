@@ -101,8 +101,102 @@ function strictParse(pgn) {
   return { headers, moves, startFen, after, lastComment };
 }
 
+// ---------- Chess960 ----------
+// chess.js only knows standard castling, so for Chess960 games it plays from positions with
+// castling turned off, and castling is done here: king to g/c, rook to f/d, as long as the
+// right is still there, the squares between are empty and the king doesn't pass through check.
+const FILES = 'abcdefgh';
+
+// Castling rights from the FEN field: "KQkq" (outermost rook on that side) or Shredder "HAha".
+function castlingRights960(chess, field) {
+  const rights = { w: { h: null, a: null }, b: { h: null, a: null } };
+  for (const ch of field === '-' ? '' : field) {
+    const color = ch === ch.toUpperCase() ? 'w' : 'b';
+    const rank = color === 'w' ? '1' : '8';
+    const kingFile = [...FILES].findIndex((f) => {
+      const p = chess.get(f + rank);
+      return p && p.type === 'k' && p.color === color;
+    });
+    if (kingFile < 0) continue;
+    const rookFiles = [...FILES].map((f, i) => i).filter((i) => {
+      const p = chess.get(FILES[i] + rank);
+      return p && p.type === 'r' && p.color === color;
+    });
+    const c = ch.toLowerCase();
+    if (c === 'k') rights[color].h = rookFiles.filter((i) => i > kingFile).pop() ?? null;
+    else if (c === 'q') rights[color].a = rookFiles.find((i) => i < kingFile) ?? null;
+    else if (FILES.includes(c) && rookFiles.includes(FILES.indexOf(c))) {
+      rights[color][FILES.indexOf(c) > kingFile ? 'h' : 'a'] = FILES.indexOf(c);
+    }
+  }
+  return rights;
+}
+
+function withoutCastling(fen) {
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length >= 3) parts[2] = '-';
+  return parts.join(' ');
+}
+
+// Plays O-O (side 'h') or O-O-O (side 'a'). Returns { chess, move } or null if it isn't legal.
+function castle960(chess, rights, side) {
+  const c = chess.turn();
+  const opp = c === 'w' ? 'b' : 'w';
+  const rank = c === 'w' ? '1' : '8';
+  const kf = [...FILES].findIndex((f) => { const p = chess.get(f + rank); return p && p.type === 'k' && p.color === c; });
+  const rf = rights[c][side];
+  if (kf < 0 || rf == null) return null;
+  const rook = chess.get(FILES[rf] + rank);
+  if (!rook || rook.type !== 'r' || rook.color !== c) return null;
+  const kTo = side === 'h' ? 6 : 2;
+  const rTo = side === 'h' ? 5 : 3;
+  for (let f = Math.min(kf, rf, kTo, rTo); f <= Math.max(kf, rf, kTo, rTo); f++) {
+    if (f !== kf && f !== rf && chess.get(FILES[f] + rank)) return null; // something in the way
+  }
+  for (let f = Math.min(kf, kTo); f <= Math.max(kf, kTo); f++) {
+    if (chess.isAttacked(FILES[f] + rank, opp)) return null; // in, through or into check
+  }
+  const before = chess.fen();
+  const next = new Chess(before);
+  next.remove(FILES[kf] + rank);
+  next.remove(FILES[rf] + rank);
+  next.put({ type: 'k', color: c }, FILES[kTo] + rank);
+  next.put({ type: 'r', color: c }, FILES[rTo] + rank);
+  const parts = next.fen().split(' ');
+  parts[1] = opp;
+  parts[2] = '-';
+  parts[3] = '-';
+  parts[4] = String(+parts[4] + 1);
+  if (c === 'b') parts[5] = String(+parts[5] + 1);
+  const after = parts.join(' ');
+  const moved = new Chess(after);
+  const san = (side === 'h' ? 'O-O' : 'O-O-O') + (moved.isCheckmate() ? '#' : moved.inCheck() ? '+' : '');
+  rights[c] = { h: null, a: null };
+  // highlight the king's square and the rook's, as lichess does for Chess960
+  return { chess: moved, move: { color: c, piece: 'k', from: FILES[kf] + rank, to: FILES[rf] + rank, san, flags: side === 'h' ? 'k' : 'q', before, after } };
+}
+
+// After an ordinary move: a king move loses both rights, a rook moving or being taken loses one.
+function updateRights960(rights, move) {
+  if (move.piece === 'k') rights[move.color] = { h: null, a: null };
+  for (const color of ['w', 'b']) {
+    const rank = color === 'w' ? '1' : '8';
+    for (const side of ['h', 'a']) {
+      const f = rights[color][side];
+      if (f != null && (move.from === FILES[f] + rank || move.to === FILES[f] + rank)) rights[color][side] = null;
+    }
+  }
+}
+
+const VARIANTS_OK = /^(standard|chess|from position|fromposition|chess960|fischerandom|fischer random|freestyle|960)$/i;
+const variantOf = (pgn) => (/^\s*\[\s*Variant\s+"([^"]*)"/m.exec(pgn)?.[1] || '').trim();
+const is960 = (variant) => /960|fischer|freestyle/i.test(variant);
+
+// Anything shaped like a move ("Ned3", "Nbxd2", "exd6", "e8=Q+", "O-O") is never skipped as header junk.
+const SAN_SHAPE = /^(?:\d+\.+)?(?:[NBRQK][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=?[NBRQ])?|O-O(?:-O)?)[+#]?[!?]*$/;
+
 // Lenient reader for PGNs chess.js rejects: keeps every legal move up to the first problem.
-function lenientParse(pgn) {
+function lenientParse(pgn, { chess960 = false } = {}) {
   const headers = {};
   const body = [];
   for (const line of pgn.split('\n')) {
@@ -115,12 +209,18 @@ function lenientParse(pgn) {
   let chess = new Chess();
   if (headers.FEN) {
     try {
-      chess = new Chess(headers.FEN);
+      chess = new Chess(chess960 ? withoutCastling(headers.FEN) : headers.FEN);
     } catch {
       warnings.push(`its FEN header isn't a valid position, so it starts from the normal position`);
     }
   }
+  // Chess960: castling rights live here, not in chess.js (whose castling would be the standard kind)
+  const rights = chess960
+    ? castlingRights960(chess, headers.FEN ? (headers.FEN.trim().split(/\s+/)[2] || '-') : 'KQkq')
+    : null;
+  if (chess960) chess = new Chess(withoutCastling(chess.fen()));
   const startFen = chess.fen();
+  const moves = [];
   const s = body.join('\n');
   const after = [];
   let lastComment = ''; // comments after the final move, e.g. lichess's "{ White resigns. }"
@@ -154,21 +254,30 @@ function lenientParse(pgn) {
     i += tok.length;
     if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(tok)) break; // game result ends the moves
     if (/^\$\d+$/.test(tok) || /^[!?]+$/.test(tok)) continue; // NAGs, loose annotations
-    if (/["[\]\\]/.test(tok) || (!after.length && /^[A-Z][a-z]{2,}/.test(tok))) {
-      continue; // pieces of a broken header ("Paris", Event, Paul"]) never are moves
+    if (/["[\]\\]/.test(tok) || (!after.length && /^[A-Z][a-z]{2,}/.test(tok) && !SAN_SHAPE.test(tok))) {
+      continue; // pieces of a broken header ("Paris", Event, Paul"]) never are moves; Ned3 is one
     }
     let san = tok.replace(/^\d+\s*\.+/, '').replace(/^\.+/, ''); // "12.", "12...", "1.e4"
     if (!san || /^\d+$/.test(san)) continue; // a bare move number
     san = san.replace(/[!?]+$/, '').replace(/^0-0-0/, 'O-O-O').replace(/^0-0/, 'O-O');
     try {
-      chess.move(san, { strict: false });
+      const castling = chess960 && /^O-O(-O)?[+#]?$/.exec(san);
+      if (castling) {
+        const done = castle960(chess, rights, castling[1] ? 'a' : 'h');
+        if (!done) throw new Error('illegal castling');
+        chess = done.chess;
+        moves.push(done.move);
+      } else {
+        const m = chess.move(san, { strict: false });
+        if (rights) updateRights960(rights, m);
+        moves.push(m);
+      }
       after.push(null);
       lastComment = '';
     } catch {
       stop = tok;
     }
   }
-  const moves = chess.history({ verbose: true });
   return { headers, moves, startFen, after, lastComment, stop, warnings };
 }
 
@@ -178,10 +287,15 @@ export function parseGame(pgn, index = 0) {
   const label = `Game ${index + 1}`;
   let g;
   const warnings = [];
+  const variant = variantOf(pgn);
+  if (variant && !VARIANTS_OK.test(variant)) {
+    throw new Error(`${label}: ${variant} games aren't supported; only standard chess and Chess960 can be made into videos.`);
+  }
   try {
+    if (is960(variant)) throw new Error('Chess960'); // chess.js can't castle in Chess960: use the reader below
     g = strictParse(pgn);
   } catch (strictError) {
-    g = lenientParse(pgn);
+    g = lenientParse(pgn, { chess960: is960(variant) });
     warnings.push(...g.warnings);
     if (g.stop) {
       const n = g.moves.length;
@@ -193,7 +307,7 @@ export function parseGame(pgn, index = 0) {
     } else if (!g.moves.length && !Object.keys(g.headers).length) {
       void strictError;
       throw new Error(`${label}: couldn't find any moves or game details in it.`);
-    } else if (g.moves.length) {
+    } else if (g.moves.length && !is960(variant)) {
       warnings.push(`it has formatting problems, but all ${g.moves.length} half-moves were read`);
     }
   }

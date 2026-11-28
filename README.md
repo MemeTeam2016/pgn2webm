@@ -23,6 +23,10 @@ only the first is used (and the page says so).
 
 Your choices are remembered in the browser.
 
+Standard chess and **Chess960** are supported (lichess and chess.com exports, castling rights
+written either as `KQkq` or as rook files); other variants such as Crazyhouse or Atomic get a clear
+message instead of a wrong video.
+
 Damaged or unusual PGNs don't stop the page: if a move is illegal or the text is broken, the video
 keeps every legal move up to that point and the page says where it stopped.
 
@@ -58,7 +62,9 @@ then open <http://localhost:8000>.
 
 ## Tests
 
-`npm test` runs both test files. `test/formats.js` checks real chess.com and lichess exports
+`npm test` runs all three test files. `test/chess960.js` replays 150 random Chess960 games made by
+python-chess (`python test/gen960.py` regenerates them) and checks the page's reader agrees after
+every move, including every awkward castling case. `test/formats.js` checks real chess.com and lichess exports
 (anonymised, in `test/fixtures/`): every move, the final position, every clock and how the game
 ended. `test/fuzz.js [iterations] [seed]` damages PGNs at random (deleted characters,
 lines and tokens, stray brackets, truncation) and checks the PGN reader never crashes or hangs, and

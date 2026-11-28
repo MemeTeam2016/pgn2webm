@@ -431,6 +431,11 @@ def main():
         sys.exit(f"Could not read {src}: {e}")
     if game is None:
         sys.exit("No game found in the PGN.")
+    # python-chess plays Crazyhouse, Atomic and so on by their own rules, but the video can't show
+    # them properly (pockets, explosions), so only standard chess and Chess960 are made into videos
+    if game.board().uci_variant != "chess":
+        sys.exit(f"{game.headers.get('Variant', 'Variant')} games aren't supported; "
+                 "only standard chess and Chess960 can be made into videos.")
     if more:
         print("note: this PGN has more than one game, so only the first is used", file=sys.stderr)
 

@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { firstGame, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=8';
+import { firstGame, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=9';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -249,7 +249,7 @@ function fit(ctx, text, maxW) {
 
 // Builds the list of frames: each has a state to draw and a duration in seconds.
 function* timeline(game, opts) {
-  const chess = new Chess(game.startFen);
+  let chess = new Chess(game.startFen);
   const hold = Math.max(opts.delay, 1 / FPS);
   const clocks = game.clocks ? { ...game.clocks.start } : null;
   yield { state: { chess, label: 'Start', clocks: clocks && { ...clocks } }, duration: hold };
@@ -258,7 +258,7 @@ function* timeline(game, opts) {
     const before = new Chess(m.before);
     const num = before.turn() === 'w' ? `${before.moveNumber()}.` : `${before.moveNumber()}...`;
     const label = `${num} ${m.san}`;
-    chess.move({ from: m.from, to: m.to, promotion: m.promotion });
+    chess = new Chess(m.after); // the recorded position, so Chess960 castling shows as played
     const last = i === game.moves.length - 1;
     const lastMove = { from: m.from, to: m.to };
     const result = last ? resultText(game.headers, chess, game.endNote) : '';
