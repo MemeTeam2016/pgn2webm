@@ -14,7 +14,7 @@ Everything runs in your browser; nothing is uploaded. A PGN with several games g
 - **Pieces**: 27 sets. Hover a set to see its author and licence.
 - **Show clocks**: uses the `[%clk]` times that lichess and chess.com put in their PGN exports.
 - **Board size**: 480, 720 or 1080 px (default). At 1080 px on a flat board, a game takes about
-  17–20 KB per half-move (a 40-move game is about 1.5 MB); 720 px is about a third smaller. Textured boards make files roughly 1.5–1.7× bigger.
+  22–27 KB per half-move (a 40-move game is about 2 MB); 720 px is about a third smaller. Textured boards make files roughly 1.5–1.7× bigger.
 - **Seconds per move**, **hold on the final position**, **view from Black's side**.
 
 Your choices are remembered in the browser.
@@ -25,6 +25,7 @@ with several doesn't stop the others.
 
 Videos are encoded with WebCodecs (VP9), so they're made much faster than real time in Chrome, Edge,
 Firefox 130+ and recent Safari. Browsers without WebCodecs fall back to recording in real time.
+Videos are a constant 30 fps, so they play in VLC and other desktop players as well as in browsers.
 
 ## Command line (Python)
 

@@ -1,10 +1,9 @@
 import { Chess } from './vendor/chess.js';
-import { splitGames, parseGame, playerLabel, formatClock } from './pgn.js?v=5';
+import { splitGames, parseGame, playerLabel, formatClock } from './pgn.js?v=6';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30;
-const MAX_HOLD_CHUNK = 0.5; // during still holds, repeat the frame at least this often (s)
 
 const HIGHLIGHT = 'rgba(155, 199, 0, 0.41)';
 const BAR_BG = '#262421';
@@ -320,38 +319,36 @@ async function encodeWebCodecs(renderer, game, opts, onProgress, signal) {
   // while lower values add size for differences you can't see.
   const frameOpts = config.bitrateMode === 'quantizer' ? { vp9: { quantizer: 40 } } : {};
 
+  // Every frame is written at a constant 30 fps, repeating the still board while a move is held.
+  // Fewer, longer frames look fine in browsers, but VLC then shows only the first frame: its
+  // decoder holds back several frames, and at 0.5 s each it drops them all as "late".
+  // Repeated identical frames cost a few dozen bytes each.
   const total = totalDuration(game, opts);
-  let time = 0;
-  let lastKey = -Infinity;
-  const emit = async (duration) => {
-    const key = time - lastKey >= 10;
-    if (key) lastKey = time;
-    const frame = new VideoFrame(renderer.canvas, {
-      timestamp: Math.round(time * 1e6), duration: Math.round(duration * 1e6),
-    });
-    encoder.encode(frame, { ...frameOpts, keyFrame: key });
-    frame.close();
-    time += duration;
-    if (encoder.encodeQueueSize > 8) {
-      await new Promise((r) => encoder.addEventListener('dequeue', r, { once: true }));
-    }
-    if (error) throw error;
-  };
-
+  const frameUs = 1e6 / FPS;
+  const keyEvery = FPS * 10; // a keyframe every 10 s keeps seeking quick
+  let frameNo = 0;
+  let elapsed = 0;
   for (const { state, duration } of timeline(game, opts)) {
     if (signal.aborted) { encoder.close(); throw new DOMException('Cancelled', 'AbortError'); }
     renderer.draw(state);
-    // split long holds so every player shows the still frame for its full length
-    let left = duration;
-    while (left > 1e-6) {
-      const d = left > MAX_HOLD_CHUNK + 1e-6 ? MAX_HOLD_CHUNK : left;
-      await emit(d);
-      left -= d;
+    elapsed += duration;
+    const endFrame = Math.max(frameNo + 1, Math.round(elapsed * FPS)); // whole frames, no drift
+    const still = new VideoFrame(renderer.canvas, { timestamp: 0 });
+    try {
+      for (; frameNo < endFrame; frameNo++) {
+        const frame = new VideoFrame(still, { timestamp: Math.round(frameNo * frameUs), duration: Math.round(frameUs) });
+        encoder.encode(frame, { ...frameOpts, keyFrame: frameNo % keyEvery === 0 });
+        frame.close();
+        if (encoder.encodeQueueSize > 8) {
+          await new Promise((r) => encoder.addEventListener('dequeue', r, { once: true }));
+        }
+        if (error) throw error;
+      }
+    } finally {
+      still.close();
     }
-    onProgress(time / total);
+    onProgress(frameNo / FPS / total);
   }
-  // players ignore the last frame's duration, so close with a short repeat of the final frame
-  await emit(1 / FPS);
   await encoder.flush();
   encoder.close();
   if (error) throw error;
@@ -420,7 +417,13 @@ function options() {
 }
 
 function safeName(s) {
-  return s.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_').slice(0, 80) || 'game';
+  return String(s ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60);
+}
+
+// "Paul_Morphy_vs_Duke_Karl.webm"; unknown players ("?") give "White_vs_Black.webm"
+function videoFileName(g, n) {
+  const name = (color) => safeName(g.headers[color]) || color;
+  return `${name('White')}_vs_${name('Black')}${n ? `_${n}` : ''}.webm`;
 }
 
 function updateCount() {
@@ -543,7 +546,7 @@ async function render() {
       made++;
       const secs = ((performance.now() - t0) / 1000).toFixed(1);
       addResult(results, blob, `${white} vs ${black}`,
-        `${safeName(g.headers.White || 'White')}_vs_${safeName(g.headers.Black || 'Black')}${texts.length > 1 ? `_${g.index + 1}` : ''}.webm`,
+        videoFileName(g, texts.length > 1 ? g.index + 1 : 0),
         secs);
     }
     barEl.style.width = '100%';
