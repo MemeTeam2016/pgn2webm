@@ -13,8 +13,8 @@ Everything runs in your browser; nothing is uploaded. A PGN with several games g
 - **Board**: 10 flat colour schemes and 18 textures (wood, marble, metal, …).
 - **Pieces**: 27 sets. Hover a set to see its author and licence.
 - **Show clocks**: uses the `[%clk]` times that lichess and chess.com put in their PGN exports.
-- **Board size**: 480, 720 (recommended) or 1080 px. At 720 px on a flat board, a game takes about
-  11 KB per half-move (a 40-move game is about 1 MB). Textured boards make files roughly 1.5–1.7× bigger.
+- **Board size**: 480, 720 or 1080 px (default). At 1080 px on a flat board, a game takes about
+  17–20 KB per half-move (a 40-move game is about 1.5 MB); 720 px is about a third smaller. Textured boards make files roughly 1.5–1.7× bigger.
 - **Seconds per move**, **hold on the final position**, **view from Black's side**.
 
 Your choices are remembered in the browser.

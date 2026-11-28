@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { splitGames, parseGame, playerLabel, formatClock } from './pgn.js?v=4';
+import { splitGames, parseGame, playerLabel, formatClock } from './pgn.js?v=5';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -615,6 +615,7 @@ function onPgnChange() {
   previewTimer = setTimeout(() => { if (!controller) showPreview(); }, 200);
 }
 pgnEl.addEventListener('input', onPgnChange);
+$('size').addEventListener('change', () => { settings.boardSize = $('size').value; });
 for (const id of ['size', 'flip', 'clocks']) {
   $(id).addEventListener('change', () => { saveSettings(); if (!controller) showPreview(); });
 }
@@ -696,13 +697,14 @@ function loadSettings() {
 
 function saveSettings() {
   Object.assign(settings, {
-    size: $('size').value, delay: $('delay').value, hold: $('hold').value,
+    delay: $('delay').value, hold: $('hold').value,
     flip: $('flip').checked, clocks: $('clocks').checked,
   });
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* private mode */ }
 }
 
-if (settings.size) $('size').value = settings.size;
+delete settings.size; // saved by older versions whenever anything changed; 1080 is now the default
+if (['480', '720', '1080'].includes(settings.boardSize)) $('size').value = settings.boardSize;
 if (settings.delay) $('delay').value = settings.delay;
 if (settings.hold) $('hold').value = settings.hold;
 if (settings.flip != null) $('flip').checked = !!settings.flip;

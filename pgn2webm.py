@@ -360,8 +360,8 @@ def main():
     ap = argparse.ArgumentParser(description="Convert chess PGN games to WebM videos.")
     ap.add_argument("pgn", nargs="?", help="PGN file (may contain several games)")
     ap.add_argument("-o", "--out", help="output .webm file (single game) or directory")
-    ap.add_argument("--size", type=int, default=720,
-                    help="board size in pixels, 240-2160 (default 720; video adds player bars)")
+    ap.add_argument("--size", type=int, default=1080,
+                    help="board size in pixels, 240-2160 (default 1080; video adds player bars)")
     ap.add_argument("--delay", type=float, default=1.0, help="seconds per move (default 1)")
     ap.add_argument("--end-hold", type=float, default=3.0,
                     help="extra seconds to hold the final position (default 3)")
