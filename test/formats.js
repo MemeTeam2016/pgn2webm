@@ -2,7 +2,7 @@
 //   node test/formats.js
 import { readFileSync } from 'node:fs';
 import { Chess } from '../vendor/chess.js';
-import { splitGames, parseGame, resultText, formatClock } from '../pgn.js';
+import { splitGames, parseGame, resultText, formatClock, firstGame } from '../pgn.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 let failed = 0;
@@ -74,6 +74,19 @@ check('Termination claiming checkmate when the board isn\'t mate is ignored',
   ending({ Result: '1-0', Termination: 'White won by checkmate' }, '1. e4 e5'), '1-0  White wins');
 check('no reason given', ending({ Result: '1-0' }, '1. e4 e5'), '1-0  White wins');
 check('unfinished game shows nothing', ending({ Result: '*' }, '1. e4 e5'), '');
+
+// only the first game is used
+{
+  const one = '[White "A"]\n[Black "B"]\n\n1. e4 e5 *';
+  const two = `${one}\n\n[White "C"]\n[Black "D"]\n\n1. d4 d5 *`;
+  check('first game: single game, nothing more', firstGame(one).more, false);
+  check('first game: second game is noticed', firstGame(two).more, true);
+  check('first game: only the first is returned', parseGame(firstGame(two).text).headers.White, 'A');
+  check('first game: stray text before the headers is skipped',
+    parseGame(firstGame(`some note\nhttps://example.com\n\n${one}`).text).moves.length, 2);
+  check('first game: header-less moves still work', parseGame(firstGame('1. e4 e5 2. Nf3').text).moves.length, 3);
+  check('first game: blank input', firstGame('  \n ').text, '');
+}
 
 console.log(failed ? `\n${failed} failed` : '\nall passed');
 process.exit(failed ? 1 : 0);

@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { splitGames, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=7';
+import { firstGame, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=8';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -420,14 +420,15 @@ function safeName(s) {
 }
 
 // "Paul_Morphy_vs_Duke_Karl.webm"; unknown players ("?") give "White_vs_Black.webm"
-function videoFileName(g, n) {
+function videoFileName(g) {
   const name = (color) => safeName(g.headers[color]) || color;
-  return `${name('White')}_vs_${name('Black')}${n ? `_${n}` : ''}.webm`;
+  return `${name('White')}_vs_${name('Black')}.webm`;
 }
 
+const ONLY_FIRST = 'This PGN has more than one game, so only the first is used.';
+
 function updateCount() {
-  const n = splitGames(pgnEl.value).length;
-  $('count').textContent = n ? `${n} game${n > 1 ? 's' : ''}` : '';
+  $('count').textContent = firstGame(pgnEl.value).more ? 'Only the first game will be used' : '';
 }
 
 // Loads the chosen board and pieces, falling back to the defaults if a file won't load.
@@ -459,13 +460,14 @@ async function showPreview() {
   let problem = '';
   const notes = [];
   try {
-    const games = splitGames(pgnEl.value);
-    if (games.length) {
-      game = parseGame(games[0], 0);
-      notes.push(...game.warnings);
+    const { text, more } = firstGame(pgnEl.value);
+    if (more) notes.push(ONLY_FIRST);
+    if (text) {
+      game = parseGame(text, 0);
+      notes.push(...game.warnings.map((w) => w.replace(/^Game 1: /, 'The game ')));
     }
   } catch (e) {
-    problem = e.message; // keep showing the start position
+    problem = e.message.replace(/^Game 1: /, ''); // keep showing the start position
   }
   const r = await makeRenderer(opts,
     game ? playerLabel(game.headers, 'White') : 'White',
@@ -484,76 +486,52 @@ async function showPreview() {
 
 async function render() {
   clearTimeout(previewTimer); // a pending preview would overwrite this render's messages
-  const texts = splitGames(pgnEl.value);
-  if (!texts.length) { setStatus('Paste a PGN first.', 'err'); return; }
-  // read every game; one unreadable game doesn't stop the others
-  const games = [];
+  const { text, more } = firstGame(pgnEl.value);
+  if (!text) { setStatus('Paste a PGN first.', 'err'); return; }
   const notes = [];
-  texts.forEach((t, i) => {
-    try {
-      const g = parseGame(t, i);
-      g.index = i;
-      games.push(g);
-      notes.push(...g.warnings);
-    } catch (e) {
-      notes.push(`${e.message} Skipped.`);
-    }
-  });
-  if (!games.length) { setStatus('No game could be read.', 'err', notes); return; }
+  if (more) notes.push(ONLY_FIRST);
+  let g;
+  try {
+    g = parseGame(text, 0);
+  } catch (e) {
+    setStatus(e.message.replace(/^Game 1: /, ''), 'err', notes);
+    return;
+  }
+  notes.push(...g.warnings.map((w) => w.replace(/^Game 1: /, 'The game ')));
   const opts = options();
-  let made = 0;
   controller = new AbortController();
   $('render').disabled = true;
   $('cancel').hidden = false;
   barEl.style.width = '0';
-  const results = $('results');
   try {
-    for (let i = 0; i < games.length; i++) {
-      const g = games[i];
-      const white = playerLabel(g.headers, 'White');
-      const black = playerLabel(g.headers, 'Black');
-      const r = await makeRenderer(opts, white, black, notes);
-      const prefix = texts.length > 1 ? `Game ${g.index + 1}/${texts.length}: ` : '';
-      const onProgress = (p) => {
-        barEl.style.width = `${((i + Math.min(1, p)) / games.length) * 100}%`;
-        setStatus(`${prefix}rendering… ${Math.round(Math.min(1, p) * 100)}%`);
-      };
-      const t0 = performance.now();
-      let blob = null;
-      try {
-        blob = await encodeWebCodecs(r, g, opts, onProgress, controller.signal);
-      } catch (e) {
-        if (e.name === 'AbortError') throw e;
-        console.error(e);
-        notes.push(`Game ${g.index + 1}: the fast video encoder failed (${e.message || e}), so it was recorded in real time.`);
-      }
-      try {
-        if (!blob) {
-          setStatus(`${prefix}recording in real time…`);
-          blob = await encodeRealtime(r, g, opts, onProgress, controller.signal);
-        }
-      } catch (e) {
-        if (e.name === 'AbortError') throw e;
-        console.error(e);
-        notes.push(`Game ${g.index + 1}: couldn't make a video (${e.message || e}).`);
-        continue;
-      }
-      if (!blob.size) {
-        notes.push(`Game ${g.index + 1}: the video came out empty.`);
-        continue;
-      }
-      made++;
-      const secs = ((performance.now() - t0) / 1000).toFixed(1);
-      addResult(results, blob, `${white} vs ${black}`,
-        videoFileName(g, texts.length > 1 ? g.index + 1 : 0),
-        secs);
+    const white = playerLabel(g.headers, 'White');
+    const black = playerLabel(g.headers, 'Black');
+    const r = await makeRenderer(opts, white, black, notes);
+    const onProgress = (p) => {
+      barEl.style.width = `${Math.min(1, p) * 100}%`;
+      setStatus(`Rendering… ${Math.round(Math.min(1, p) * 100)}%`);
+    };
+    const t0 = performance.now();
+    let blob = null;
+    try {
+      blob = await encodeWebCodecs(r, g, opts, onProgress, controller.signal);
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      console.error(e);
+      notes.push(`The fast video encoder failed (${e.message || e}), so it was recorded in real time.`);
     }
+    if (!blob) {
+      setStatus('Recording in real time…');
+      blob = await encodeRealtime(r, g, opts, onProgress, controller.signal);
+    }
+    if (!blob.size) throw new Error('the video came out empty');
+    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    addResult($('results'), blob, `${white} vs ${black}`, videoFileName(g), secs);
     barEl.style.width = '100%';
-    const done = made ? `Done: ${made} video${made > 1 ? 's' : ''} below.` : 'No video could be made.';
-    setStatus(done, made ? (notes.length ? 'warn' : '') : 'err', notes);
+    setStatus('Done: your video is below.', notes.length ? 'warn' : '', notes);
   } catch (e) {
     if (e.name === 'AbortError') setStatus('Cancelled.', '', notes);
-    else { console.error(e); setStatus(`Error: ${e.message || e}`, 'err', notes); }
+    else { console.error(e); setStatus(`Couldn't make the video: ${e.message || e}`, 'err', notes); }
   } finally {
     $('render').disabled = false;
     $('cancel').hidden = true;
@@ -593,9 +571,19 @@ function addResult(container, blob, title, filename, secs) {
 
 // file input + drag & drop
 $('open').onclick = () => $('file').click();
+// One game is a few KB (a long one with clocks, maybe 50 KB), so for a big file read just its start.
+const MAX_READ = 512 * 1024;
+async function loadFile(f) {
+  try {
+    pgnEl.value = await (f.size > MAX_READ ? f.slice(0, MAX_READ) : f).text();
+    onPgnChange();
+  } catch (e) {
+    setStatus(`Couldn't read ${f.name}: ${e.message || e}`, 'err');
+  }
+}
 $('file').onchange = async (e) => {
   const f = e.target.files[0];
-  if (f) { pgnEl.value = await f.text(); onPgnChange(); }
+  if (f) await loadFile(f);
   e.target.value = '';
 };
 pgnEl.addEventListener('dragover', (e) => { e.preventDefault(); pgnEl.classList.add('drag'); });
@@ -604,7 +592,7 @@ pgnEl.addEventListener('drop', async (e) => {
   e.preventDefault();
   pgnEl.classList.remove('drag');
   const f = e.dataTransfer.files[0];
-  if (f) { pgnEl.value = await f.text(); onPgnChange(); }
+  if (f) await loadFile(f);
 });
 $('example').onclick = () => { pgnEl.value = EXAMPLE; onPgnChange(); };
 $('render').onclick = render;

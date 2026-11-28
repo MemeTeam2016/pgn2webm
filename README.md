@@ -8,7 +8,8 @@ king in check, player name bars, and the players' clocks when the PGN has them.
 **<https://memeteam2016.github.io/pgn2webm/>**
 
 Paste a PGN (or open / drop a `.pgn` file), pick the options and press **Make video**.
-Everything runs in your browser; nothing is uploaded. A PGN with several games gives one video per game.
+Everything runs in your browser; nothing is uploaded. One game per video: if a PGN holds several games,
+only the first is used (and the page says so).
 
 - **Board**: 10 flat colour schemes and 18 textures (wood, marble, metal, …).
 - **Pieces**: 27 sets. Hover a set to see its author and licence.
@@ -23,8 +24,7 @@ Everything runs in your browser; nothing is uploaded. A PGN with several games g
 Your choices are remembered in the browser.
 
 Damaged or unusual PGNs don't stop the page: if a move is illegal or the text is broken, the video
-keeps every legal move up to that point and the page says where it stopped. One bad game in a file
-with several doesn't stop the others.
+keeps every legal move up to that point and the page says where it stopped.
 
 Videos are encoded with WebCodecs (VP9), so they're made much faster than real time in Chrome, Edge,
 Firefox 130+ and recent Safari. Browsers without WebCodecs fall back to recording in real time.
@@ -36,8 +36,8 @@ Videos are a constant 30 fps, so they play in VLC and other desktop players as w
 
 ```
 pip install chess pillow resvg-py imageio-ffmpeg
-python pgn2webm.py game.pgn                 # -> game.webm
-python pgn2webm.py games.pgn -o videos      # one file per game
+python pgn2webm.py game.pgn                 # -> game.webm (first game in the file)
+python pgn2webm.py game.pgn -o videos       # -> videos/game.webm
 python pgn2webm.py game.pgn --size 1080 --flip --delay 1.5 --board wood4 --pieces maestro
 python pgn2webm.py --list                   # boards and piece sets
 ```

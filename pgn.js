@@ -24,6 +24,26 @@ export function splitGames(text) {
   return games.map((g) => g.trim()).filter(Boolean);
 }
 
+// The first game of a PGN, and whether more follow. Stops reading at the second game,
+// so a pasted multi-game file costs no more than its first game.
+export function firstGame(text) {
+  text = String(text ?? '').replace(/\r\n?/g, '\n').replace(/^﻿/, '').trim();
+  // skip stray text before the first header (a note, a URL) when it holds no move numbers
+  const all = text.split('\n');
+  const firstHeader = all.findIndex(isHeaderLine);
+  if (firstHeader > 0 && !/\d\s*\./.test(all.slice(0, firstHeader).join(' '))) {
+    text = all.slice(firstHeader).join('\n');
+  }
+  const lines = [];
+  let seenMoves = false;
+  for (const line of text.split('\n')) {
+    if (isHeaderLine(line) && seenMoves) return { text: lines.join('\n').trim(), more: true };
+    if (line.trim() && !isHeaderLine(line)) seenMoves = true;
+    lines.push(line);
+  }
+  return { text: lines.join('\n').trim(), more: false };
+}
+
 // chess.js rejects two comments in a row, which lichess writes ("{ [%clk 0:03:00] } { A80 Dutch Defense }")
 function mergeAdjacentComments(pgn) {
   return pgn.replace(/\}(\s*)\{/g, ' ');

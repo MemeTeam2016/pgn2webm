@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Convert chess PGN files to WebM videos.
+"""Convert a chess game (PGN) to a WebM video.
 
-Each game in the PGN becomes its own .webm. Moves advance every second (configurable), with
+Only the first game in the file is used. Moves advance every second (configurable), with
 last-move highlight, check glow, player bars and (when the PGN has [%clk] times) clocks.
 
 Usage:
-    python pgn2webm.py game.pgn                  # -> game.webm (or game_1.webm, game_2.webm, ...)
-    python pgn2webm.py games.pgn -o out_dir      # write into out_dir
+    python pgn2webm.py game.pgn                  # -> game.webm
+    python pgn2webm.py game.pgn -o out_dir       # write into out_dir
     python pgn2webm.py game.pgn --size 1080 --flip --delay 1.5 --board wood4 --pieces maestro
     python pgn2webm.py --list                    # show the boards and piece sets
 
@@ -382,9 +382,9 @@ def main():
     board_ids = [b["id"] for b in assets["boards"]]
     piece_ids = [p["id"] for p in assets["pieces"]]
 
-    ap = argparse.ArgumentParser(description="Convert chess PGN games to WebM videos.")
-    ap.add_argument("pgn", nargs="?", help="PGN file (may contain several games)")
-    ap.add_argument("-o", "--out", help="output .webm file (single game) or directory")
+    ap = argparse.ArgumentParser(description="Convert a chess game (PGN) to a WebM video.")
+    ap.add_argument("pgn", nargs="?", help="PGN file (only its first game is used)")
+    ap.add_argument("-o", "--out", help="output .webm file or directory (default: next to the PGN)")
     ap.add_argument("--size", type=int, default=1080,
                     help="board size in pixels, 240-2160 (default 1080; video adds player bars)")
     ap.add_argument("--delay", type=float, default=1.0, help="seconds per move (default 1)")
@@ -418,43 +418,35 @@ def main():
         ap.error("--crf must be between 0 and 63")
 
     src = Path(args.pgn)
+    # only the first game is used; a second one is just noted
     try:
         with open(src, encoding="utf-8-sig", errors="replace") as fh:
-            games = []
-            while (g := chess.pgn.read_game(fh)) is not None:
-                games.append(g)
+            game = None
+            while (g := chess.pgn.read_game(fh)) is not None:  # skip empty leading junk
+                if g.mainline_moves() or any(v not in ("?", "", "*", "????.??.??") for v in g.headers.values()):
+                    game = g
+                    break
+            more = game is not None and chess.pgn.read_headers(fh) is not None
     except OSError as e:
         sys.exit(f"Could not read {src}: {e}")
-    games = [g for g in games if g.headers.get("White") or g.headers.get("Black") or g.mainline_moves()
-             or g.errors]
-    if not games:
-        sys.exit("No games found in the PGN.")
+    if game is None:
+        sys.exit("No game found in the PGN.")
+    if more:
+        print("note: this PGN has more than one game, so only the first is used", file=sys.stderr)
 
-    ffmpeg = find_ffmpeg()
-    board_cfg = next(b for b in assets["boards"] if b["id"] == args.board)
-    out = Path(args.out) if args.out else None
-    if out and (len(games) > 1 or out.is_dir() or not out.suffix):
+    out = Path(args.out) if args.out else src.with_suffix(".webm")
+    if out.is_dir() or (args.out and not out.suffix):
         out.mkdir(parents=True, exist_ok=True)
-    failed = 0
-    for i, g in enumerate(games, 1):
-        if out and out.suffix and len(games) == 1:
-            path = out
-        else:
-            stem = src.stem if len(games) == 1 else f"{src.stem}_{i}"
-            path = (out if out else src.parent) / f"{stem}.webm"
-        for err in g.errors:
-            print(f"warning (game {i}): {describe_error(g, err)}", file=sys.stderr)
-        n = len(list(g.mainline_moves()))
-        print(f"[{i}/{len(games)}] {g.headers.get('White', '?')} vs {g.headers.get('Black', '?')} "
-              f"({n} half-moves) -> {path}")
-        try:
-            encode_game(g, path, args, board_cfg, ffmpeg)
-        except (RuntimeError, OSError, ValueError) as e:
-            failed += 1
-            print(f"error (game {i}): {e}", file=sys.stderr)
-    if failed:
-        sys.exit(f"{failed} of {len(games)} game(s) failed.")
-
+        out = out / f"{src.stem}.webm"
+    for err in game.errors:
+        print(f"warning: {describe_error(game, err)}", file=sys.stderr)
+    n = len(list(game.mainline_moves()))
+    print(f"{game.headers.get('White', '?')} vs {game.headers.get('Black', '?')} ({n} half-moves) -> {out}")
+    board_cfg = next(b for b in assets["boards"] if b["id"] == args.board)
+    try:
+        encode_game(game, out, args, board_cfg, find_ffmpeg())
+    except (RuntimeError, OSError, ValueError) as e:
+        sys.exit(f"error: {e}")
 
 if __name__ == "__main__":
     main()
