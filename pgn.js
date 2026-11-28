@@ -76,7 +76,9 @@ function strictParse(pgn) {
   const startFen = moves.length ? moves[0].before : chess.fen();
   const comments = {};
   for (const { fen, comment } of chess.getComments()) comments[fen] = comment;
-  return { headers, moves, startFen, after: moves.map((m) => parseClock(comments[m.after])) };
+  const after = moves.map((m) => parseClock(comments[m.after]));
+  const lastComment = moves.length ? comments[moves[moves.length - 1].after] || '' : '';
+  return { headers, moves, startFen, after, lastComment };
 }
 
 // Lenient reader for PGNs chess.js rejects: keeps every legal move up to the first problem.
@@ -101,6 +103,7 @@ function lenientParse(pgn) {
   const startFen = chess.fen();
   const s = body.join('\n');
   const after = [];
+  let lastComment = ''; // comments after the final move, e.g. lichess's "{ White resigns. }"
   let stop = null;
   let i = 0;
   while (i < s.length && !stop) {
@@ -111,6 +114,7 @@ function lenientParse(pgn) {
       const end = j < 0 ? s.length : j + 1;
       const c = parseClock(s.slice(i, end));
       if (c != null && after.length) after[after.length - 1] = c;
+      lastComment += ` ${s.slice(i, end)}`;
       i = end;
       continue;
     }
@@ -139,12 +143,13 @@ function lenientParse(pgn) {
     try {
       chess.move(san, { strict: false });
       after.push(null);
+      lastComment = '';
     } catch {
       stop = tok;
     }
   }
   const moves = chess.history({ verbose: true });
-  return { headers, moves, startFen, after, stop, warnings };
+  return { headers, moves, startFen, after, lastComment, stop, warnings };
 }
 
 // Reads one game. Never throws for damaged move text: it keeps the legal moves before the damage
@@ -178,6 +183,38 @@ export function parseGame(pgn, index = 0) {
     moves: g.moves,
     startFen: g.startFen,
     clocks: clockInfo(g.after, g.headers, g.moves),
+    endNote: g.lastComment || '',
     warnings: warnings.map((w) => `${label}: ${w}.`),
   };
+}
+
+// How the game ended, for the final frame: "1-0  White wins by resignation", "½-½  Draw by repetition".
+// The board decides checkmate/stalemate; otherwise chess.com's Termination header
+// ("X won by resignation") or lichess's last comment ("White resigns.", "Time forfeit") tells us.
+const END_REASONS = [
+  [/checkmate/, 'by checkmate'],
+  [/resign/, 'by resignation'],
+  [/abandon/, 'by abandonment'],
+  [/stalemate/, 'by stalemate'],
+  [/insufficient/, 'by insufficient material'],
+  [/repetition/, 'by repetition'],
+  [/agree/, 'by agreement'],
+  [/50|fifty/, 'by the 50-move rule'],
+  [/time|flag/, 'on time'],
+];
+
+export function resultText(headers, board, endNote = '') {
+  const result = String(headers.Result || '').trim();
+  const who = { '1-0': 'White wins', '0-1': 'Black wins', '1/2-1/2': 'Draw' }[result];
+  if (!who) return '';
+  const score = result === '1/2-1/2' ? '½-½' : result;
+  let why = '';
+  if (board?.isCheckmate?.()) why = 'by checkmate';
+  else if (board?.isStalemate?.() && result === '1/2-1/2') why = 'by stalemate';
+  else {
+    const text = `${headers.Termination || ''} ${String(endNote).replace(/\[%[^\]]*\]/g, '')}`.toLowerCase();
+    why = END_REASONS.find(([re]) => re.test(text))?.[1] || '';
+    if (why === 'by checkmate' || (why === 'by stalemate' && result !== '1/2-1/2')) why = ''; // not what the board shows
+  }
+  return `${score}  ${who}${why ? ` ${why}` : ''}`;
 }

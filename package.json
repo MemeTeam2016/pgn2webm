@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/fuzz.js"
+    "test": "node test/formats.js && node test/fuzz.js"
   }
 }

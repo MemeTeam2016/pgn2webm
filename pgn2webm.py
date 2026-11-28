@@ -267,7 +267,32 @@ def player_label(headers, color):
     return f"{name} ({elo})" if elo and elo not in ("?", "-") else name
 
 
-RESULT_TEXT = {"1-0": "1-0  White wins", "0-1": "0-1  Black wins", "1/2-1/2": "½-½  Draw"}
+# How the game ended (same rules as resultText in pgn.js): the board decides checkmate and
+# stalemate, otherwise chess.com's Termination header or lichess's last comment says why.
+END_REASONS = [
+    (r"checkmate", "by checkmate"), (r"resign", "by resignation"), (r"abandon", "by abandonment"),
+    (r"stalemate", "by stalemate"), (r"insufficient", "by insufficient material"),
+    (r"repetition", "by repetition"), (r"agree", "by agreement"), (r"50|fifty", "by the 50-move rule"),
+    (r"time|flag", "on time"),
+]
+
+
+def result_text(game, board, end_note=""):
+    result = game.headers.get("Result", "*").strip()
+    who = {"1-0": "White wins", "0-1": "Black wins", "1/2-1/2": "Draw"}.get(result)
+    if not who:
+        return ""
+    score = "½-½" if result == "1/2-1/2" else result
+    if board.is_checkmate():
+        why = "by checkmate"
+    elif board.is_stalemate() and result == "1/2-1/2":
+        why = "by stalemate"
+    else:
+        text = (game.headers.get("Termination", "") + " " + re.sub(r"\[%[^\]]*\]", "", end_note)).lower()
+        why = next((w for pat, w in END_REASONS if re.search(pat, text)), "")
+        if why == "by checkmate" or (why == "by stalemate" and result != "1/2-1/2"):
+            why = ""  # not what the board shows
+    return f"{score}  {who} {why}".rstrip()
 
 
 def starting_clocks(game, nodes):
@@ -317,7 +342,7 @@ def encode_game(game, out_path, opts, board_cfg, ffmpeg):
             num = f"{prev.fullmove_number}." if prev.turn == chess.WHITE else f"{prev.fullmove_number}..."
             board.push(move)
             last = i == len(nodes) - 1
-            result = RESULT_TEXT.get(game.headers.get("Result", "*"), "") if last else ""
+            result = result_text(game, board, node.comment) if last else ""
             if clocks is not None and node.clock() is not None:
                 clocks[prev.turn] = node.clock()
             still = r.frame(board, move, f"{num} {san}", result, dict(clocks) if clocks else None)

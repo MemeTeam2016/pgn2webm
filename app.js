@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { splitGames, parseGame, playerLabel, formatClock } from './pgn.js?v=6';
+import { splitGames, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=7';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -10,7 +10,6 @@ const BAR_BG = '#262421';
 const BAR_FG = '#ebebeb';
 const BAR_DIM = '#96938e';
 const FONT = 'system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-const RESULT_TEXT = { '1-0': '1-0  White wins', '0-1': '0-1  Black wins', '1/2-1/2': '½-½  Draw' };
 
 const EXAMPLE = `[Event "Paris"]
 [Site "Paris FRA"]
@@ -262,7 +261,7 @@ function* timeline(game, opts) {
     chess.move({ from: m.from, to: m.to, promotion: m.promotion });
     const last = i === game.moves.length - 1;
     const lastMove = { from: m.from, to: m.to };
-    const result = last ? (RESULT_TEXT[game.headers.Result] || '') : '';
+    const result = last ? resultText(game.headers, chess, game.endNote) : '';
     if (clocks && game.clocks.after[i] != null) clocks[m.color] = game.clocks.after[i];
     yield {
       state: { chess, lastMove, label, result, clocks: clocks && { ...clocks } },

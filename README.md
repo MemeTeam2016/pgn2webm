@@ -13,6 +13,9 @@ Everything runs in your browser; nothing is uploaded. A PGN with several games g
 - **Board**: 10 flat colour schemes and 18 textures (wood, marble, metal, …).
 - **Pieces**: 27 sets. Hover a set to see its author and licence.
 - **Show clocks**: uses the `[%clk]` times that lichess and chess.com put in their PGN exports.
+- **How the game ended** is shown on the final frame, e.g. "1-0 White wins by resignation", "on time",
+  "by checkmate" or "Draw by repetition", from the final position, chess.com's `Termination` header
+  or lichess's closing comment.
 - **Board size**: 480, 720 or 1080 px (default). At 1080 px on a flat board, a game takes about
   22–27 KB per half-move (a 40-move game is about 2 MB); 720 px is about a third smaller. Textured boards make files roughly 1.5–1.7× bigger.
 - **Seconds per move**, **hold on the final position**, **view from Black's side**.
@@ -55,7 +58,9 @@ then open <http://localhost:8000>.
 
 ## Tests
 
-`npm test` (or `node test/fuzz.js [iterations] [seed]`) damages PGNs at random (deleted characters,
+`npm test` runs both test files. `test/formats.js` checks real chess.com and lichess exports
+(anonymised, in `test/fixtures/`): every move, the final position, every clock and how the game
+ended. `test/fuzz.js [iterations] [seed]` damages PGNs at random (deleted characters,
 lines and tokens, stray brackets, truncation) and checks the PGN reader never crashes or hangs, and
 only ever keeps legal moves.
 
