@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Convert chess PGN files to WebM videos.
 
-Each game in the PGN becomes its own .webm. Moves advance every second (configurable),
-with a short slide animation, last-move highlight, check glow and player bars.
+Each game in the PGN becomes its own .webm. Moves advance every second (configurable), with
+last-move highlight, check glow, player bars and (when the PGN has [%clk] times) clocks.
 
 Usage:
     python pgn2webm.py game.pgn                  # -> game.webm (or game_1.webm, game_2.webm, ...)
     python pgn2webm.py games.pgn -o out_dir      # write into out_dir
-    python pgn2webm.py game.pgn --size 1080 --flip --delay 1.5
+    python pgn2webm.py game.pgn --size 1080 --flip --delay 1.5 --board wood4 --pieces maestro
+    python pgn2webm.py --list                    # show the boards and piece sets
 
-Requires: python-chess, Pillow, pymupdf, and ffmpeg (on PATH, or `pip install imageio-ffmpeg`).
+Requires: python-chess, Pillow, resvg-py, and ffmpeg (on PATH, or `pip install imageio-ffmpeg`).
 """
 import argparse
 import io
+import json
+import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,20 +28,27 @@ import chess.pgn
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
-PIECE_DIR = HERE / "pieces"
+ASSETS = HERE / "assets.json"
 
 # ---------- look ----------
-LIGHT = (240, 217, 181)
-DARK = (181, 136, 99)
-HL_LIGHT = (205, 210, 106)   # last-move highlight on light squares
-HL_DARK = (170, 162, 58)     # last-move highlight on dark squares
+HIGHLIGHT = (155, 199, 0, 105)   # last-move overlay, same as the web page
 BAR_BG = (38, 36, 33)
 BAR_FG = (235, 235, 235)
 BAR_DIM = (150, 147, 142)
 CHECK = (230, 40, 40)
-
 FPS = 30
-ANIM_SECONDS = 0.22
+
+
+def hex_rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def load_assets():
+    try:
+        return json.loads(ASSETS.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        sys.exit(f"Could not read {ASSETS}: {e}")
 
 
 def find_ffmpeg():
@@ -51,12 +62,13 @@ def find_ffmpeg():
         sys.exit("ffmpeg not found. Install it or run: pip install imageio-ffmpeg")
 
 
-def load_font(size, bold=False):
-    candidates = (
-        ["seguisb.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf"]
-        if bold else
-        ["segoeui.ttf", "DejaVuSans.ttf", "Arial.ttf", "arial.ttf"]
-    )
+def load_font(size, bold=False, mono=False):
+    if mono:
+        candidates = ["consolab.ttf", "DejaVuSansMono-Bold.ttf", "Menlo.ttc", "courbd.ttf"]
+    elif bold:
+        candidates = ["seguisb.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf", "arialbd.ttf"]
+    else:
+        candidates = ["segoeui.ttf", "DejaVuSans.ttf", "Arial.ttf", "arial.ttf"]
     for name in candidates:
         for path in (name, os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", name)):
             try:
@@ -66,25 +78,47 @@ def load_font(size, bold=False):
     return ImageFont.load_default()
 
 
-def render_pieces(sq):
-    """Rasterize the SVG pieces to RGBA images of size sq x sq."""
-    import pymupdf
+def render_pieces(piece_dir, sq):
+    """Rasterize a set's SVG pieces to RGBA images of size sq x sq.
+
+    Uses resvg, which handles the gradients, CSS and filters these sets use (PyMuPDF drew
+    half of them with black "white" pieces).
+    """
+    try:
+        import resvg_py
+    except ImportError:
+        sys.exit("resvg-py is missing. Run: pip install resvg-py")
     pieces = {}
     for color in "wb":
         for kind in "PNBRQK":
-            data = (PIECE_DIR / f"{color}{kind}.svg").read_bytes()
-            doc = pymupdf.open(stream=data, filetype="svg")
-            page = doc[0]
-            # render at 2x then downscale for clean anti-aliasing
-            scale = 2 * sq / page.rect.width
-            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=True)
-            img = Image.open(io.BytesIO(pix.tobytes("png"))).convert("RGBA")
-            pieces[color + kind] = img.resize((sq, sq), Image.LANCZOS)
+            path = piece_dir / f"{color}{kind}.svg"
+            try:
+                svg = path.read_text(encoding="utf-8")
+                # sizes in mm/pt confuse the scaling; the viewBox alone gives the shape
+                for _ in range(2):
+                    svg = re.sub(r'(<svg\b[^>]*?)\s(?:width|height)="[^"]*"', r"\1", svg, count=1)
+                png = resvg_py.svg_to_bytes(svg_string=svg, width=sq, height=sq)
+                pieces[color + kind] = Image.open(io.BytesIO(bytes(png))).convert("RGBA")
+            except (OSError, ValueError) as e:
+                sys.exit(f"Could not load piece {path}: {e}")
     return pieces
 
 
+def format_clock(sec):
+    if sec is None:
+        return ""
+    sec = max(0.0, sec)
+    h, rem = divmod(int(sec), 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    if sec < 10 and sec % 1:
+        return f"{m}:{s:02d}.{int((sec % 1) * 10)}"
+    return f"{m}:{s:02d}"
+
+
 class Renderer:
-    def __init__(self, size, flip, white, black):
+    def __init__(self, size, flip, white, black, board, piece_dir, show_clocks):
         self.sq = size // 8
         self.board_px = self.sq * 8
         self.bar_h = max(36, round(self.board_px * 0.07)) // 2 * 2
@@ -92,29 +126,47 @@ class Renderer:
         self.height = self.board_px + 2 * self.bar_h
         self.flip = flip
         self.white, self.black = white, black
-        self.pieces = render_pieces(self.sq)
+        self.show_clocks = show_clocks
+        self.light, self.dark = hex_rgb(board["light"]), hex_rgb(board["dark"])
+        self.texture = None
+        if board.get("image"):
+            try:
+                tex = Image.open(HERE / board["image"]).convert("RGB")
+            except OSError as e:
+                sys.exit(f"Could not load board texture {board['image']}: {e}")
+            self.texture = tex.resize((self.board_px, self.board_px), Image.LANCZOS)
+        self.pieces = render_pieces(HERE / "pieces" / piece_dir, self.sq)
         self.font = load_font(round(self.bar_h * 0.42), bold=True)
         self.font_small = load_font(round(self.bar_h * 0.36))
+        self.font_clock = load_font(round(self.bar_h * 0.4), mono=True)
         self.coord_font = load_font(max(10, round(self.sq * 0.17)), bold=True)
-        self._base = self._draw_squares()
         self._hl_cache = {}
 
     # board geometry
     def sq_xy(self, square):
         f, r = chess.square_file(square), chess.square_rank(square)
         if self.flip:
-            f, r = 7 - f, r
-            return f * self.sq, r * self.sq
+            return (7 - f) * self.sq, r * self.sq
         return f * self.sq, (7 - r) * self.sq
 
     def _draw_squares(self, highlight=()):
-        img = Image.new("RGB", (self.board_px, self.board_px))
+        if self.texture:
+            img = self.texture.copy()
+        else:
+            img = Image.new("RGB", (self.board_px, self.board_px))
+            d = ImageDraw.Draw(img)
+            for s in chess.SQUARES:
+                x, y = self.sq_xy(s)
+                light = (chess.square_file(s) + chess.square_rank(s)) % 2 == 1
+                d.rectangle([x, y, x + self.sq - 1, y + self.sq - 1], fill=self.light if light else self.dark)
+        if highlight:
+            overlay = Image.new("RGBA", img.size, (0, 0, 0, 0))
+            od = ImageDraw.Draw(overlay)
+            for s in highlight:
+                x, y = self.sq_xy(s)
+                od.rectangle([x, y, x + self.sq - 1, y + self.sq - 1], fill=HIGHLIGHT)
+            img = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
         d = ImageDraw.Draw(img)
-        for s in chess.SQUARES:
-            x, y = self.sq_xy(s)
-            light = (chess.square_file(s) + chess.square_rank(s)) % 2 == 1
-            col = (HL_LIGHT if light else HL_DARK) if s in highlight else (LIGHT if light else DARK)
-            d.rectangle([x, y, x + self.sq - 1, y + self.sq - 1], fill=col)
         # coordinates: files along the bottom edge, ranks along the left edge
         pad = max(2, self.sq // 20)
         for i in range(8):
@@ -124,12 +176,12 @@ class Renderer:
             x, y = self.sq_xy(fsq)
             light = (chess.square_file(fsq) + chess.square_rank(fsq)) % 2 == 1
             d.text((x + self.sq - pad, y + self.sq - pad), chess.FILE_NAMES[file_idx],
-                   font=self.coord_font, fill=DARK if light else LIGHT, anchor="rd")
+                   font=self.coord_font, fill=self.dark if light else self.light, anchor="rd")
             rsq = chess.square(7 if self.flip else 0, rank_idx)
             x, y = self.sq_xy(rsq)
             light = (chess.square_file(rsq) + chess.square_rank(rsq)) % 2 == 1
             d.text((x + pad, y + pad), chess.RANK_NAMES[rank_idx],
-                   font=self.coord_font, fill=DARK if light else LIGHT, anchor="lt")
+                   font=self.coord_font, fill=self.dark if light else self.light, anchor="lt")
         return img
 
     def _check_glow(self):
@@ -147,7 +199,14 @@ class Renderer:
             self._glow = g
         return self._glow
 
-    def _bar(self, name, active, text_right):
+    def _fit(self, d, text, font, max_w):
+        if d.textlength(text, font=font) <= max_w:
+            return text
+        while len(text) > 1 and d.textlength(text + "…", font=font) > max_w:
+            text = text[:-1]
+        return text + "…"
+
+    def _bar(self, name, active, text_right, clock):
         bar = Image.new("RGB", (self.width, self.bar_h), BAR_BG)
         d = ImageDraw.Draw(bar)
         cy = self.bar_h // 2
@@ -155,54 +214,48 @@ class Renderer:
         dot_r = round(self.bar_h * 0.13)
         d.ellipse([pad, cy - dot_r, pad + 2 * dot_r, cy + dot_r],
                   fill=(120, 200, 90) if active else (80, 78, 74))
-        d.text((pad + 2 * dot_r + pad // 1.5, cy), name, font=self.font,
-               fill=BAR_FG if active else BAR_DIM, anchor="lm")
+        clock_text = format_clock(clock) if self.show_clocks else ""
+        clock_w = d.textlength(clock_text, font=self.font_clock) + self.bar_h * 0.4 if clock_text else 0
+        right_w = d.textlength(text_right, font=self.font_small) + pad * 2 if text_right else 0
+        name_x = pad + 2 * dot_r + pad * 0.7
+        max_name = self.width - name_x - pad - right_w - (clock_w + pad * 0.6 if clock_w else 0)
+        shown = self._fit(d, name, self.font, max_name)
+        d.text((name_x, cy), shown, font=self.font, fill=BAR_FG if active else BAR_DIM, anchor="lm")
+        if clock_text:
+            x = name_x + d.textlength(shown, font=self.font) + pad * 0.6
+            h = round(self.bar_h * 0.62)
+            low = clock < 20
+            bg = ((195, 58, 50) if low else (232, 230, 227)) if active else (58, 55, 51)
+            fg = ((255, 255, 255) if low else (38, 36, 33)) if active else ((232, 138, 132) if low else (189, 186, 181))
+            d.rounded_rectangle([x, cy - h / 2, x + clock_w, cy + h / 2], radius=h * 0.22, fill=bg)
+            d.text((x + clock_w / 2, cy), clock_text, font=self.font_clock, fill=fg, anchor="mm")
         if text_right:
             d.text((self.width - pad, cy), text_right, font=self.font_small, fill=BAR_FG, anchor="rm")
         return bar
 
-    def frame(self, board, last_move=None, moving=None, t=1.0, move_label="", result_label=""):
-        """Render one frame.
-
-        board      -- position to show (after the move if animating)
-        moving     -- (piece_key, from_sq, to_sq) piece to draw sliding; hidden on to_sq meanwhile
-        t          -- animation progress 0..1
-        """
+    def frame(self, board, last_move=None, move_label="", result_label="", clocks=None):
         hl = (last_move.from_square, last_move.to_square) if last_move else ()
         if hl not in self._hl_cache:
             self._hl_cache = {hl: self._draw_squares(hl)}  # one move's highlight at a time
-        bimg = self._hl_cache[hl].copy() if hl else self._base.copy()
+        bimg = self._hl_cache[hl].copy()
         if board.is_check():
             ks = board.king(board.turn)
             if ks is not None:
                 bimg.paste(self._check_glow(), self.sq_xy(ks), self._check_glow())
-        hidden = moving[2] if moving and t < 1 else None
         for s, p in board.piece_map().items():
-            if s == hidden:
-                continue
-            key = ("w" if p.color else "b") + p.symbol().upper()
-            img = self.pieces[key]
+            img = self.pieces[("w" if p.color else "b") + p.symbol().upper()]
             bimg.paste(img, self.sq_xy(s), img)
-        if moving and t < 1:
-            key, fs, ts = moving
-            (x0, y0), (x1, y1) = self.sq_xy(fs), self.sq_xy(ts)
-            e = 1 - (1 - t) ** 3  # ease-out cubic
-            x, y = round(x0 + (x1 - x0) * e), round(y0 + (y1 - y0) * e)
-            img = self.pieces[key]
-            bimg.paste(img, (x, y), img)
 
-        top_white = self.flip
-        turn = board.turn
+        clocks = clocks or {}
+        top = chess.WHITE if self.flip else chess.BLACK
         over = bool(result_label)
-        top_name = self.white if top_white else self.black
-        bot_name = self.black if top_white else self.white
-        top_active = (turn == chess.WHITE) == top_white and not over
-        bot_active = (turn == chess.WHITE) != top_white and not over
-
         out = Image.new("RGB", (self.width, self.height), BAR_BG)
-        out.paste(self._bar(top_name, top_active, result_label), (0, 0))
+        out.paste(self._bar(self.white if top == chess.WHITE else self.black,
+                            board.turn == top and not over, result_label, clocks.get(top)), (0, 0))
         out.paste(bimg, (0, self.bar_h))
-        out.paste(self._bar(bot_name, bot_active, move_label), (0, self.bar_h + self.board_px))
+        out.paste(self._bar(self.black if top == chess.WHITE else self.white,
+                            board.turn != top and not over, move_label, clocks.get(not top)),
+                  (0, self.bar_h + self.board_px))
         return out
 
 
@@ -217,16 +270,34 @@ def player_label(headers, color):
 RESULT_TEXT = {"1-0": "1-0  White wins", "0-1": "0-1  Black wins", "1/2-1/2": "½-½  Draw"}
 
 
-def encode_game(game, out_path, size, delay, end_hold, flip, animate, ffmpeg, crf):
+def starting_clocks(game, nodes):
+    """Each side's clock before the first move: TimeControl base, else its first [%clk]."""
+    clocks = [n.clock() for n in nodes]
+    if not any(c is not None for c in clocks):
+        return None
+    m = re.fullmatch(r"(\d+)(?:\+\d+(?:\.\d+)?)?", game.headers.get("TimeControl", "").strip())
+    if m:
+        return {chess.WHITE: float(m.group(1)), chess.BLACK: float(m.group(1))}
+    start = {}
+    for n, c in zip(nodes, clocks):
+        mover = not n.board().turn  # side that just moved
+        if c is not None and mover not in start:
+            start[mover] = c
+    return start
+
+
+def encode_game(game, out_path, opts, board_cfg, ffmpeg):
     white = player_label(game.headers, "White")
     black = player_label(game.headers, "Black")
-    r = Renderer(size, flip, white, black)
+    r = Renderer(opts.size, opts.flip, white, black, board_cfg, opts.pieces, not opts.no_clocks)
     board = game.board()
+    nodes = list(game.mainline())
+    clocks = starting_clocks(game, nodes)
 
     cmd = [ffmpeg, "-y", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{r.width}x{r.height}", "-r", str(FPS),
            "-i", "-",
-           "-c:v", "libvpx-vp9", "-crf", str(crf), "-b:v", "0", "-pix_fmt", "yuv420p",
+           "-c:v", "libvpx-vp9", "-crf", str(opts.crf), "-b:v", "0", "-pix_fmt", "yuv420p",
            "-row-mt", "1", "-deadline", "good", "-cpu-used", "4", "-g", str(FPS * 10),
            "-an", str(out_path)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
@@ -236,66 +307,110 @@ def encode_game(game, out_path, size, delay, end_hold, flip, animate, ffmpeg, cr
         for _ in range(n):
             proc.stdin.write(data)
 
-    hold_frames = max(1, round(delay * FPS))
-    anim_frames = round(ANIM_SECONDS * FPS) if animate else 0
-
-    emit(r.frame(board, move_label="Start"), hold_frames)
-
-    nodes = list(game.mainline())
-    for i, node in enumerate(nodes):
-        move = node.move
-        prev = board.copy(stack=False)
-        san = prev.san(move)
-        num = f"{prev.fullmove_number}." if prev.turn == chess.WHITE else f"{prev.fullmove_number}..."
-        label = f"{num} {san}"
-        piece = prev.piece_at(move.from_square)
-        key = ("w" if piece.color else "b") + piece.symbol().upper()
-        board.push(move)
-        if move.promotion:
-            key = key[0] + "P"  # slide the pawn, then show the promoted piece
-        last = i == len(nodes) - 1
-        result = RESULT_TEXT.get(game.headers.get("Result", "*"), "") if last else ""
-
-        for f in range(anim_frames):
-            t = (f + 1) / (anim_frames + 1)
-            emit(r.frame(board, move, (key, move.from_square, move.to_square), t, label))
-        still = r.frame(board, move, move_label=label, result_label=result)
-        emit(still, max(1, hold_frames - anim_frames) + (round(end_hold * FPS) if last else 0))
-
-    if not nodes:
-        emit(r.frame(board), round(end_hold * FPS))
-
-    proc.stdin.close()
+    hold_frames = max(1, round(opts.delay * FPS))
+    try:
+        emit(r.frame(board, move_label="Start", clocks=dict(clocks) if clocks else None), hold_frames)
+        for i, node in enumerate(nodes):
+            move = node.move
+            prev = board.copy(stack=False)
+            san = prev.san(move)
+            num = f"{prev.fullmove_number}." if prev.turn == chess.WHITE else f"{prev.fullmove_number}..."
+            board.push(move)
+            last = i == len(nodes) - 1
+            result = RESULT_TEXT.get(game.headers.get("Result", "*"), "") if last else ""
+            if clocks is not None and node.clock() is not None:
+                clocks[prev.turn] = node.clock()
+            still = r.frame(board, move, f"{num} {san}", result, dict(clocks) if clocks else None)
+            emit(still, hold_frames + (round(opts.end_hold * FPS) if last else 0))
+        if not nodes:
+            emit(r.frame(board), max(1, round(opts.end_hold * FPS)))
+        proc.stdin.close()
+    except BrokenPipeError:
+        pass  # ffmpeg exited early; its exit code below says why
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg failed for {out_path}")
 
 
+def describe_error(game, err):
+    """python-chess keeps the moves before a bad one; say in plain words where the video stops."""
+    m = re.search(r"(?:illegal|invalid|ambiguous) san: '([^']*)'", str(err))
+    if not m:
+        return f"{err} (the video shows the moves read before this)"
+    nodes = list(game.mainline())
+    if not nodes:
+        return f"\"{m.group(1)}\" at the first move isn't a legal move, so the video only shows the start"
+    last = nodes[-1]
+    prev = last.parent.board()
+    num = f"{prev.fullmove_number}." if prev.turn == chess.WHITE else f"{prev.fullmove_number}..."
+    return f"\"{m.group(1)}\" after {num} {prev.san(last.move)} isn't a legal move, so the video stops there"
+
+
 def main():
+    # player names can hold characters a Windows console can't show; don't crash over them
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    logging.getLogger("chess.pgn").setLevel(logging.CRITICAL)  # we report parse problems ourselves
+    assets = load_assets()
+    board_ids = [b["id"] for b in assets["boards"]]
+    piece_ids = [p["id"] for p in assets["pieces"]]
+
     ap = argparse.ArgumentParser(description="Convert chess PGN games to WebM videos.")
-    ap.add_argument("pgn", help="PGN file (may contain several games)")
+    ap.add_argument("pgn", nargs="?", help="PGN file (may contain several games)")
     ap.add_argument("-o", "--out", help="output .webm file (single game) or directory")
     ap.add_argument("--size", type=int, default=720,
-                    help="board size in pixels (default 720; video adds player bars)")
+                    help="board size in pixels, 240-2160 (default 720; video adds player bars)")
     ap.add_argument("--delay", type=float, default=1.0, help="seconds per move (default 1)")
     ap.add_argument("--end-hold", type=float, default=3.0,
                     help="extra seconds to hold the final position (default 3)")
     ap.add_argument("--flip", action="store_true", help="show the board from Black's side")
-    ap.add_argument("--no-animate", action="store_true", help="jump pieces instead of sliding")
-    ap.add_argument("--crf", type=int, default=34, help="VP9 quality, lower = better/larger (default 34)")
+    ap.add_argument("--board", default="brown", choices=board_ids, metavar="NAME",
+                    help="board colours or texture (default brown; see --list)")
+    ap.add_argument("--pieces", default="cburnett", choices=piece_ids, metavar="NAME",
+                    help="piece set (default cburnett; see --list)")
+    ap.add_argument("--no-clocks", action="store_true", help="hide [%%clk] clock times")
+    ap.add_argument("--crf", type=int, default=34, help="VP9 quality 0-63, lower = better/larger (default 34)")
+    ap.add_argument("--list", action="store_true", help="list boards and piece sets, then exit")
     args = ap.parse_args()
 
-    ffmpeg = find_ffmpeg()
-    src = Path(args.pgn)
-    games = []
-    with open(src, encoding="utf-8-sig", errors="replace") as fh:
-        while (g := chess.pgn.read_game(fh)) is not None:
-            games.append(g)
-    if not games:
-        sys.exit("No games found in PGN.")
+    if args.list:
+        print("Boards:", ", ".join(board_ids))
+        print("Pieces:")
+        for p in assets["pieces"]:
+            print(f"  {p['id']:<12} {p['author']} ({p['license']})")
+        return
+    if not args.pgn:
+        ap.error("the PGN file is required")
+    if not 240 <= args.size <= 2160:
+        ap.error("--size must be between 240 and 2160")
+    if not 0.1 <= args.delay <= 60:
+        ap.error("--delay must be between 0.1 and 60 seconds")
+    if not 0 <= args.end_hold <= 600:
+        ap.error("--end-hold must be between 0 and 600 seconds")
+    if not 0 <= args.crf <= 63:
+        ap.error("--crf must be between 0 and 63")
 
+    src = Path(args.pgn)
+    try:
+        with open(src, encoding="utf-8-sig", errors="replace") as fh:
+            games = []
+            while (g := chess.pgn.read_game(fh)) is not None:
+                games.append(g)
+    except OSError as e:
+        sys.exit(f"Could not read {src}: {e}")
+    games = [g for g in games if g.headers.get("White") or g.headers.get("Black") or g.mainline_moves()
+             or g.errors]
+    if not games:
+        sys.exit("No games found in the PGN.")
+
+    ffmpeg = find_ffmpeg()
+    board_cfg = next(b for b in assets["boards"] if b["id"] == args.board)
     out = Path(args.out) if args.out else None
     if out and (len(games) > 1 or out.is_dir() or not out.suffix):
         out.mkdir(parents=True, exist_ok=True)
+    failed = 0
     for i, g in enumerate(games, 1):
         if out and out.suffix and len(games) == 1:
             path = out
@@ -303,10 +418,17 @@ def main():
             stem = src.stem if len(games) == 1 else f"{src.stem}_{i}"
             path = (out if out else src.parent) / f"{stem}.webm"
         for err in g.errors:
-            print(f"warning (game {i}): {err}", file=sys.stderr)
-        print(f"[{i}/{len(games)}] {g.headers.get('White', '?')} vs {g.headers.get('Black', '?')} -> {path}")
-        encode_game(g, path, args.size, args.delay, args.end_hold, args.flip,
-                    not args.no_animate, ffmpeg, args.crf)
+            print(f"warning (game {i}): {describe_error(g, err)}", file=sys.stderr)
+        n = len(list(g.mainline_moves()))
+        print(f"[{i}/{len(games)}] {g.headers.get('White', '?')} vs {g.headers.get('Black', '?')} "
+              f"({n} half-moves) -> {path}")
+        try:
+            encode_game(g, path, args, board_cfg, ffmpeg)
+        except (RuntimeError, OSError, ValueError) as e:
+            failed += 1
+            print(f"error (game {i}): {e}", file=sys.stderr)
+    if failed:
+        sys.exit(f"{failed} of {len(games)} game(s) failed.")
 
 
 if __name__ == "__main__":

@@ -1,17 +1,11 @@
 import { Chess } from './vendor/chess.js';
+import { splitGames, parseGame, playerLabel, formatClock } from './pgn.js?v=4';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
 const FPS = 30;
-const ANIM_SECONDS = 0.22;
 const MAX_HOLD_CHUNK = 0.5; // during still holds, repeat the frame at least this often (s)
 
-const THEMES = {
-  brown: ['#f0d9b5', '#b58863'],
-  green: ['#eeeed2', '#769656'],
-  blue: ['#dee3e6', '#8ca2ad'],
-  gray: ['#dcdcdc', '#a3a3a3'],
-};
 const HIGHLIGHT = 'rgba(155, 199, 0, 0.41)';
 const BAR_BG = '#262421';
 const BAR_FG = '#ebebeb';
@@ -31,49 +25,57 @@ const EXAMPLE = `[Event "Paris"]
 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0
 `;
 
-// ---------- pieces ----------
-const pieceImages = {};
-const piecesReady = Promise.all(
-  ['w', 'b'].flatMap((c) => ['P', 'N', 'B', 'R', 'Q', 'K'].map((k) => new Promise((res, rej) => {
+// ---------- assets (boards + piece sets, shared with pgn2webm.py) ----------
+// If assets.json can't load, keep working with the built-in default board and pieces.
+const FALLBACK_ASSETS = {
+  boards: [{ id: 'brown', name: 'Brown', light: '#f0d9b5', dark: '#b58863' }],
+  pieces: [{ id: 'cburnett', name: 'Cburnett', author: 'Colin M. L. Burnett', license: 'GPLv2+' }],
+};
+let assetsProblem = '';
+const assetsReady = fetch('assets.json')
+  .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+  .then((a) => {
+    if (!Array.isArray(a?.boards) || !a.boards.length || !Array.isArray(a?.pieces) || !a.pieces.length) {
+      throw new Error('it is malformed');
+    }
+    return a;
+  })
+  .catch((e) => {
+    assetsProblem = `Couldn't load the board and piece list (${e.message}), so only the default style is available.`;
+    return FALLBACK_ASSETS;
+  });
+
+function loadImage(src) {
+  return new Promise((res, rej) => {
     const img = new Image();
-    img.onload = () => { pieceImages[c + k] = img; res(); };
-    img.onerror = () => rej(new Error(`Could not load piece ${c}${k}`));
-    img.src = `pieces/${c}${k}.svg`;
-  }))),
-);
-
-// ---------- PGN ----------
-function splitGames(text) {
-  text = text.replace(/\r\n?/g, '\n').replace(/^﻿/, '').trim();
-  if (!text) return [];
-  // a new game starts at a header block that follows move text
-  const parts = text.split(/\n\s*\n(?=\s*\[Event\s)/);
-  return parts.map((p) => p.trim()).filter(Boolean);
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error(`Could not load ${src}`));
+    img.src = src;
+  });
 }
 
-function parseGame(pgn, index) {
-  const chess = new Chess();
-  try {
-    chess.loadPgn(pgn);
-  } catch (e) {
-    throw new Error(`Game ${index + 1}: ${e.message}`);
+const pieceSetCache = new Map();
+function loadPieceSet(id) {
+  if (!pieceSetCache.has(id)) {
+    const keys = ['w', 'b'].flatMap((c) => ['P', 'N', 'B', 'R', 'Q', 'K'].map((k) => c + k));
+    pieceSetCache.set(id, Promise.all(keys.map((k) => loadImage(`pieces/${id}/${k}.svg`)))
+      .then((imgs) => Object.fromEntries(keys.map((k, i) => [k, imgs[i]]))));
   }
-  const headers = chess.getHeaders();
-  const moves = chess.history({ verbose: true });
-  const start = new Chess(moves.length ? moves[0].before : chess.fen());
-  return { headers, moves, startFen: start.fen() };
+  return pieceSetCache.get(id);
 }
 
-function playerLabel(headers, color) {
-  let name = headers[color];
-  if (!name || name === '?') name = color;
-  const elo = headers[color + 'Elo'];
-  return elo && elo !== '?' && elo !== '-' ? `${name} (${elo})` : name;
+const boardImageCache = new Map();
+async function loadBoard(id) {
+  const { boards } = await assetsReady;
+  const b = boards.find((x) => x.id === id) || boards[0];
+  if (!b.image) return { ...b, img: null };
+  if (!boardImageCache.has(b.id)) boardImageCache.set(b.id, loadImage(b.image));
+  return { ...b, img: await boardImageCache.get(b.id) };
 }
 
 // ---------- renderer ----------
 class Renderer {
-  constructor(canvas, size, { flip, theme, white, black }) {
+  constructor(canvas, size, { flip, board, pieces, white, black, showClocks }) {
     this.sq = Math.floor(size / 8);
     this.boardPx = this.sq * 8;
     this.barH = Math.floor(Math.max(36, Math.round(this.boardPx * 0.07)) / 2) * 2;
@@ -84,7 +86,19 @@ class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.flip = flip;
-    [this.light, this.dark] = THEMES[theme] || THEMES.brown;
+    this.light = board.light;
+    this.dark = board.dark;
+    this.pieces = pieces;
+    this.showClocks = showClocks;
+    this.texture = null;
+    if (board.img) {
+      // scale the board texture once, not every frame
+      this.texture = document.createElement('canvas');
+      this.texture.width = this.texture.height = this.boardPx;
+      const tctx = this.texture.getContext('2d');
+      tctx.imageSmoothingQuality = 'high';
+      tctx.drawImage(board.img, 0, 0, this.boardPx, this.boardPx);
+    }
     this.white = white;
     this.black = black;
   }
@@ -96,15 +110,17 @@ class Renderer {
     return this.flip ? [(7 - f) * this.sq, r * this.sq] : [f * this.sq, (7 - r) * this.sq];
   }
 
-  drawBoard(oy, board, lastMove, moving, t, inCheckSquare) {
+  drawBoard(oy, board, lastMove, inCheckSquare) {
     const { ctx, sq } = this;
+    if (this.texture) ctx.drawImage(this.texture, 0, oy);
     for (let r = 0; r < 8; r++) {
       for (let f = 0; f < 8; f++) {
         const name = 'abcdefgh'[f] + (r + 1);
         const [x, y] = this.xy(name);
-        const isLight = (f + r) % 2 === 1;
-        ctx.fillStyle = isLight ? this.light : this.dark;
-        ctx.fillRect(x, oy + y, sq, sq);
+        if (!this.texture) {
+          ctx.fillStyle = (f + r) % 2 === 1 ? this.light : this.dark;
+          ctx.fillRect(x, oy + y, sq, sq);
+        }
         if (lastMove && (name === lastMove.from || name === lastMove.to)) {
           ctx.fillStyle = HIGHLIGHT;
           ctx.fillRect(x, oy + y, sq, sq);
@@ -140,23 +156,16 @@ class Renderer {
       ctx.fillRect(x, oy + y, sq, sq);
     }
     // pieces
-    const hidden = moving && t < 1 ? moving.to : null;
     for (const row of board) {
       for (const p of row) {
-        if (!p || p.square === hidden) continue;
+        if (!p) continue;
         const [x, y] = this.xy(p.square);
-        ctx.drawImage(pieceImages[p.color + p.type.toUpperCase()], x, oy + y, sq, sq);
+        ctx.drawImage(this.pieces[p.color + p.type.toUpperCase()], x, oy + y, sq, sq);
       }
-    }
-    if (moving && t < 1) {
-      const [x0, y0] = this.xy(moving.from);
-      const [x1, y1] = this.xy(moving.to);
-      const e = 1 - (1 - t) ** 3; // ease-out cubic
-      ctx.drawImage(pieceImages[moving.key], x0 + (x1 - x0) * e, oy + y0 + (y1 - y0) * e, sq, sq);
     }
   }
 
-  drawBar(oy, name, active, rightText) {
+  drawBar(oy, name, active, rightText, clock) {
     const { ctx, width, barH } = this;
     ctx.fillStyle = BAR_BG;
     ctx.fillRect(0, oy, width, barH);
@@ -171,8 +180,31 @@ class Renderer {
     ctx.textAlign = 'left';
     ctx.font = `600 ${Math.round(barH * 0.42)}px ${FONT}`;
     ctx.fillStyle = active ? BAR_FG : BAR_DIM;
-    const maxName = width - 2 * pad - 2 * r - pad * 0.7 - (rightText ? ctx.measureText(rightText).width + pad * 2 : 0);
-    ctx.fillText(fit(ctx, name, maxName), pad + 2 * r + pad * 0.7, cy + 1);
+    const nameFont = ctx.font;
+    const clockText = this.showClocks ? formatClock(clock) : '';
+    const clockFont = `700 ${Math.round(barH * 0.4)}px ui-monospace, Consolas, "SF Mono", Menlo, monospace`;
+    ctx.font = clockFont;
+    const clockW = clockText ? ctx.measureText(clockText).width + barH * 0.4 : 0;
+    ctx.font = `${Math.round(barH * 0.36)}px ${FONT}`;
+    const rightW = rightText ? ctx.measureText(rightText).width + pad * 2 : 0;
+    ctx.font = nameFont;
+    const nameX = pad + 2 * r + pad * 0.7;
+    const maxName = width - nameX - pad - rightW - (clockW ? clockW + pad * 0.6 : 0);
+    const shown = fit(ctx, name, maxName);
+    ctx.fillText(shown, nameX, cy + 1);
+    if (clockText) {
+      const x = nameX + ctx.measureText(shown).width + pad * 0.6;
+      const h = Math.round(barH * 0.62);
+      const low = clock < 20;
+      ctx.fillStyle = active ? (low ? '#c33a32' : '#e8e6e3') : '#3a3733';
+      roundRect(ctx, x, cy - h / 2, clockW, h, h * 0.22);
+      ctx.fill();
+      ctx.font = clockFont;
+      ctx.fillStyle = active ? (low ? '#ffffff' : '#262421') : (low ? '#e88a84' : '#bdbab5');
+      ctx.textAlign = 'center';
+      ctx.fillText(clockText, x + clockW / 2, cy + 1);
+      ctx.textAlign = 'left';
+    }
     if (rightText) {
       ctx.textAlign = 'right';
       ctx.font = `${Math.round(barH * 0.36)}px ${FONT}`;
@@ -181,8 +213,8 @@ class Renderer {
     }
   }
 
-  // state: { chess, lastMove, moving, t, label, result }
-  draw({ chess, lastMove = null, moving = null, t = 1, label = '', result = '' }) {
+  // state: { chess, lastMove, label, result, clocks: { w, b } }
+  draw({ chess, lastMove = null, label = '', result = '', clocks = null }) {
     const turn = chess.turn();
     const over = !!result;
     const topIsWhite = this.flip;
@@ -192,11 +224,23 @@ class Renderer {
         if (p && p.type === 'k' && p.color === turn) checkSq = p.square;
       }
     }
-    this.drawBar(0, topIsWhite ? this.white : this.black, !over && (turn === 'w') === topIsWhite, result);
-    this.drawBoard(this.barH, chess.board(), lastMove, moving, t, checkSq);
+    const top = topIsWhite ? 'w' : 'b';
+    const bottom = topIsWhite ? 'b' : 'w';
+    this.drawBar(0, topIsWhite ? this.white : this.black, !over && turn === top, result, clocks?.[top]);
+    this.drawBoard(this.barH, chess.board(), lastMove, checkSq);
     this.drawBar(this.barH + this.boardPx, topIsWhite ? this.black : this.white,
-      !over && (turn === 'w') !== topIsWhite, label);
+      !over && turn === bottom, label, clocks?.[bottom]);
   }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
 }
 
 function fit(ctx, text, maxW) {
@@ -208,9 +252,9 @@ function fit(ctx, text, maxW) {
 // Builds the list of frames: each has a state to draw and a duration in seconds.
 function* timeline(game, opts) {
   const chess = new Chess(game.startFen);
-  const animFrames = opts.animate ? Math.round(ANIM_SECONDS * FPS) : 0;
   const hold = Math.max(opts.delay, 1 / FPS);
-  yield { state: { chess, label: 'Start' }, duration: hold };
+  const clocks = game.clocks ? { ...game.clocks.start } : null;
+  yield { state: { chess, label: 'Start', clocks: clocks && { ...clocks } }, duration: hold };
   for (let i = 0; i < game.moves.length; i++) {
     const m = game.moves[i];
     const before = new Chess(m.before);
@@ -218,17 +262,15 @@ function* timeline(game, opts) {
     const label = `${num} ${m.san}`;
     chess.move({ from: m.from, to: m.to, promotion: m.promotion });
     const last = i === game.moves.length - 1;
-    const moving = { key: m.color + m.piece.toUpperCase(), from: m.from, to: m.to };
     const lastMove = { from: m.from, to: m.to };
-    const animTime = Math.min(animFrames / FPS, hold * 0.6);
-    const n = Math.round(animTime * FPS);
-    for (let f = 0; f < n; f++) {
-      yield { state: { chess, lastMove, moving, t: (f + 1) / (n + 1), label }, duration: 1 / FPS };
-    }
     const result = last ? (RESULT_TEXT[game.headers.Result] || '') : '';
-    yield { state: { chess, lastMove, label, result }, duration: hold - n / FPS + (last ? opts.endHold : 0) };
+    if (clocks && game.clocks.after[i] != null) clocks[m.color] = game.clocks.after[i];
+    yield {
+      state: { chess, lastMove, label, result, clocks: clocks && { ...clocks } },
+      duration: hold + (last ? opts.endHold : 0),
+    };
   }
-  if (!game.moves.length) yield { state: { chess }, duration: opts.endHold };
+  if (!game.moves.length) yield { state: { chess, clocks }, duration: opts.endHold };
 }
 
 function totalDuration(game, opts) {
@@ -350,10 +392,15 @@ const statusEl = $('status');
 const barEl = $('bar');
 const canvas = $('preview');
 let controller = null;
+const SETTINGS_KEY = 'pgn2webm.settings';
+const settings = { board: 'brown', pieces: 'cburnett', ...loadSettings() };
 
-function setStatus(text, isErr = false) {
-  statusEl.textContent = text;
-  statusEl.classList.toggle('err', isErr);
+// kind: '' (normal), 'warn' or 'err'. Extra lines (warnings) go underneath.
+function setStatus(text, kind = '', lines = []) {
+  if (kind === true) kind = 'err';
+  statusEl.textContent = [text, ...lines].filter(Boolean).join('\n');
+  statusEl.classList.toggle('err', kind === 'err');
+  statusEl.classList.toggle('warn', kind === 'warn');
 }
 
 function options() {
@@ -365,9 +412,10 @@ function options() {
     size: parseInt($('size').value, 10),
     delay: num('delay', 1, 0.2, 10),
     endHold: num('hold', 3, 0, 30),
-    theme: $('theme').value,
+    board: settings.board,
+    pieces: settings.pieces,
     flip: $('flip').checked,
-    animate: $('animate').checked,
+    clocks: $('clocks').checked,
   };
 }
 
@@ -380,34 +428,78 @@ function updateCount() {
   $('count').textContent = n ? `${n} game${n > 1 ? 's' : ''}` : '';
 }
 
+// Loads the chosen board and pieces, falling back to the defaults if a file won't load.
+async function makeRenderer(opts, white, black, warnings = []) {
+  let board;
+  try {
+    board = await loadBoard(opts.board);
+  } catch (e) {
+    warnings.push(`${e.message}; using the plain brown board instead.`);
+    board = { ...FALLBACK_ASSETS.boards[0], img: null };
+  }
+  let pieces;
+  try {
+    pieces = await loadPieceSet(opts.pieces);
+  } catch (e) {
+    pieceSetCache.delete(opts.pieces); // allow a retry later
+    if (opts.pieces === 'cburnett') throw e;
+    warnings.push(`${e.message}; using the Cburnett pieces instead.`);
+    pieces = await loadPieceSet('cburnett');
+  }
+  return new Renderer(canvas, opts.size, {
+    flip: opts.flip, board, pieces, white, black, showClocks: opts.clocks,
+  });
+}
+
 async function showPreview() {
-  await piecesReady;
   const opts = options();
   let game = null;
+  let problem = '';
+  const notes = [];
   try {
     const games = splitGames(pgnEl.value);
-    if (games.length) game = parseGame(games[0], 0);
-  } catch { /* keep the start position */ }
-  const r = new Renderer(canvas, opts.size, {
-    flip: opts.flip, theme: opts.theme,
-    white: game ? playerLabel(game.headers, 'White') : 'White',
-    black: game ? playerLabel(game.headers, 'Black') : 'Black',
+    if (games.length) {
+      game = parseGame(games[0], 0);
+      notes.push(...game.warnings);
+    }
+  } catch (e) {
+    problem = e.message; // keep showing the start position
+  }
+  const r = await makeRenderer(opts,
+    game ? playerLabel(game.headers, 'White') : 'White',
+    game ? playerLabel(game.headers, 'Black') : 'Black', notes);
+  if (controller) return; // a render started meanwhile and owns the canvas
+  if (assetsProblem) notes.unshift(assetsProblem);
+  if (problem) setStatus(problem, 'err', notes);
+  else if (notes.length) setStatus('', 'warn', notes);
+  else setStatus('');
+  r.draw({
+    chess: new Chess(game ? game.startFen : undefined),
+    label: game ? 'Start' : '',
+    clocks: game?.clocks?.start ?? null,
   });
-  r.draw({ chess: new Chess(game ? game.startFen : undefined), label: game ? 'Start' : '' });
 }
 
 async function render() {
+  clearTimeout(previewTimer); // a pending preview would overwrite this render's messages
   const texts = splitGames(pgnEl.value);
-  if (!texts.length) { setStatus('Paste a PGN first.', true); return; }
-  let games;
-  try {
-    games = texts.map(parseGame);
-  } catch (e) {
-    setStatus(e.message, true);
-    return;
-  }
-  await piecesReady;
+  if (!texts.length) { setStatus('Paste a PGN first.', 'err'); return; }
+  // read every game; one unreadable game doesn't stop the others
+  const games = [];
+  const notes = [];
+  texts.forEach((t, i) => {
+    try {
+      const g = parseGame(t, i);
+      g.index = i;
+      games.push(g);
+      notes.push(...g.warnings);
+    } catch (e) {
+      notes.push(`${e.message} Skipped.`);
+    }
+  });
+  if (!games.length) { setStatus('No game could be read.', 'err', notes); return; }
   const opts = options();
+  let made = 0;
   controller = new AbortController();
   $('render').disabled = true;
   $('cancel').hidden = false;
@@ -418,28 +510,48 @@ async function render() {
       const g = games[i];
       const white = playerLabel(g.headers, 'White');
       const black = playerLabel(g.headers, 'Black');
-      const r = new Renderer(canvas, opts.size, { flip: opts.flip, theme: opts.theme, white, black });
-      const prefix = games.length > 1 ? `Game ${i + 1}/${games.length}: ` : '';
+      const r = await makeRenderer(opts, white, black, notes);
+      const prefix = texts.length > 1 ? `Game ${g.index + 1}/${texts.length}: ` : '';
       const onProgress = (p) => {
         barEl.style.width = `${((i + Math.min(1, p)) / games.length) * 100}%`;
         setStatus(`${prefix}rendering… ${Math.round(Math.min(1, p) * 100)}%`);
       };
       const t0 = performance.now();
-      let blob = await encodeWebCodecs(r, g, opts, onProgress, controller.signal);
-      if (!blob) {
-        setStatus(`${prefix}recording in real time (this browser lacks WebCodecs)…`);
-        blob = await encodeRealtime(r, g, opts, onProgress, controller.signal);
+      let blob = null;
+      try {
+        blob = await encodeWebCodecs(r, g, opts, onProgress, controller.signal);
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        console.error(e);
+        notes.push(`Game ${g.index + 1}: the fast video encoder failed (${e.message || e}), so it was recorded in real time.`);
       }
+      try {
+        if (!blob) {
+          setStatus(`${prefix}recording in real time…`);
+          blob = await encodeRealtime(r, g, opts, onProgress, controller.signal);
+        }
+      } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        console.error(e);
+        notes.push(`Game ${g.index + 1}: couldn't make a video (${e.message || e}).`);
+        continue;
+      }
+      if (!blob.size) {
+        notes.push(`Game ${g.index + 1}: the video came out empty.`);
+        continue;
+      }
+      made++;
       const secs = ((performance.now() - t0) / 1000).toFixed(1);
       addResult(results, blob, `${white} vs ${black}`,
-        `${safeName(g.headers.White || 'White')}_vs_${safeName(g.headers.Black || 'Black')}${games.length > 1 ? `_${i + 1}` : ''}.webm`,
+        `${safeName(g.headers.White || 'White')}_vs_${safeName(g.headers.Black || 'Black')}${texts.length > 1 ? `_${g.index + 1}` : ''}.webm`,
         secs);
     }
     barEl.style.width = '100%';
-    setStatus(`Done: ${games.length} video${games.length > 1 ? 's' : ''} below.`);
+    const done = made ? `Done: ${made} video${made > 1 ? 's' : ''} below.` : 'No video could be made.';
+    setStatus(done, made ? (notes.length ? 'warn' : '') : 'err', notes);
   } catch (e) {
-    if (e.name === 'AbortError') setStatus('Cancelled.');
-    else { console.error(e); setStatus(`Error: ${e.message || e}`, true); }
+    if (e.name === 'AbortError') setStatus('Cancelled.', '', notes);
+    else { console.error(e); setStatus(`Error: ${e.message || e}`, 'err', notes); }
   } finally {
     $('render').disabled = false;
     $('cancel').hidden = true;
@@ -503,6 +615,99 @@ function onPgnChange() {
   previewTimer = setTimeout(() => { if (!controller) showPreview(); }, 200);
 }
 pgnEl.addEventListener('input', onPgnChange);
-for (const id of ['size', 'theme', 'flip']) $(id).addEventListener('change', () => { if (!controller) showPreview(); });
+for (const id of ['size', 'flip', 'clocks']) {
+  $(id).addEventListener('change', () => { saveSettings(); if (!controller) showPreview(); });
+}
+for (const id of ['delay', 'hold']) $(id).addEventListener('change', saveSettings);
 
-showPreview().catch((e) => setStatus(e.message, true));
+// ---------- board / piece pickers ----------
+async function buildPickers() {
+  const { boards, pieces } = await assetsReady;
+  if (assetsProblem) setStatus(assetsProblem, 'warn');
+  if (!boards.some((b) => b.id === settings.board)) settings.board = boards[0].id;
+  if (!pieces.some((p) => p.id === settings.pieces)) settings.pieces = pieces[0].id;
+  buildPicker($('boardPicker'), boards, 'board', (b, btn) => {
+    if (b.thumb) {
+      btn.style.backgroundImage = `url("${b.thumb}")`;
+    } else {
+      // 4x4 checker of the board's two colours, light square in the top-left corner
+      btn.style.backgroundImage =
+        `conic-gradient(${b.dark} 0 25%, ${b.light} 0 50%, ${b.dark} 0 75%, ${b.light} 0)`;
+      btn.style.backgroundSize = '50% 50%';
+    }
+  });
+  buildPicker($('piecePicker'), pieces, 'pieces', (p, btn) => {
+    const img = document.createElement('img');
+    img.src = `pieces/${p.id}/wN.svg`;
+    img.alt = '';
+    img.loading = 'lazy';
+    btn.append(img);
+  });
+  markSelected(boards, pieces);
+}
+
+function buildPicker(el, items, key, decorate) {
+  el.replaceChildren();
+  for (const it of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'swatch';
+    btn.title = it.license ? `${it.name} by ${it.author} (${it.license})` : it.name;
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-label', it.name);
+    btn.dataset.id = it.id;
+    decorate(it, btn);
+    btn.addEventListener('click', async () => {
+      settings[key] = it.id;
+      const { boards, pieces } = await assetsReady;
+      markSelected(boards, pieces);
+      saveSettings();
+      if (!controller) showPreview();
+    });
+    el.append(btn);
+  }
+}
+
+function markSelected(boards, pieces) {
+  const board = boards.find((b) => b.id === settings.board);
+  const set = pieces.find((p) => p.id === settings.pieces);
+  for (const [elId, id] of [['boardPicker', settings.board], ['piecePicker', settings.pieces]]) {
+    for (const btn of $(elId).children) {
+      const on = btn.dataset.id === id;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-checked', String(on));
+    }
+  }
+  $('boardName').textContent = board.name;
+  $('pieceName').textContent = `${set.name} · ${set.author} · ${set.license}`;
+  // show the piece thumbnails on the chosen board's colours
+  $('piecePicker').style.setProperty('--swatch-light', board.light);
+  $('piecePicker').style.setProperty('--swatch-dark', board.dark);
+}
+
+// ---------- saved settings ----------
+function loadSettings() {
+  try {
+    return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+function saveSettings() {
+  Object.assign(settings, {
+    size: $('size').value, delay: $('delay').value, hold: $('hold').value,
+    flip: $('flip').checked, clocks: $('clocks').checked,
+  });
+  try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* private mode */ }
+}
+
+if (settings.size) $('size').value = settings.size;
+if (settings.delay) $('delay').value = settings.delay;
+if (settings.hold) $('hold').value = settings.hold;
+if (settings.flip != null) $('flip').checked = !!settings.flip;
+if (settings.clocks != null) $('clocks').checked = !!settings.clocks;
+
+buildPickers()
+  .then(showPreview)
+  .catch((e) => setStatus(e.message, true));

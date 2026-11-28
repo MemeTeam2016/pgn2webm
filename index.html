@@ -53,7 +53,9 @@
   .progress { height: 6px; background: #1a1917; border-radius: 3px; overflow: hidden; margin-top: 12px; }
   .progress > div { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
   #status { margin-top: 8px; min-height: 1.5em; color: var(--dim); font-size: 14px; }
+  #status { white-space: pre-line; }
   #status.err { color: var(--err); }
+  #status.warn { color: #d9b04f; }
   #results { margin-top: 22px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   .result { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .result video { width: 100%; border-radius: 6px; display: block; background: #000; }
@@ -61,6 +63,21 @@
   .result .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .result a { color: #fff; background: var(--accent); text-decoration: none; padding: 6px 12px; border-radius: 6px; font-weight: 600; font-size: 14px; white-space: nowrap; }
   .result a:hover { background: var(--accent-hover); }
+  .picker-block { margin-top: 16px; }
+  .picker-head { font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+  .picker-head .hint { color: var(--fg); margin-left: 6px; font-size: 13px; }
+  .picker { display: flex; flex-wrap: wrap; gap: 6px; }
+  .swatch {
+    width: 38px; height: 38px; padding: 0; border-radius: 6px; background-size: cover;
+    background-position: center; outline: 2px solid transparent; outline-offset: 1px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .25); transition: transform .08s;
+  }
+  .swatch:hover { transform: scale(1.08); background-color: transparent; }
+  .swatch.on { outline-color: var(--accent); }
+  .picker.pieces .swatch {
+    background: linear-gradient(135deg, var(--swatch-light, #f0d9b5) 50%, var(--swatch-dark, #b58863) 50%);
+  }
+  .picker.pieces .swatch img { width: 100%; height: 100%; display: block; }
   footer { margin-top: 40px; color: var(--dim); font-size: 12px; }
   footer a { color: var(--dim); }
 </style>
@@ -97,16 +114,19 @@
         <label>Hold final position (s)
           <input id="hold" type="number" min="0" max="30" step="0.5" value="3">
         </label>
-        <label>Theme
-          <select id="theme">
-            <option value="brown" selected>Brown</option>
-            <option value="green">Green</option>
-            <option value="blue">Blue</option>
-            <option value="gray">Gray</option>
-          </select>
-        </label>
         <label class="check"><input id="flip" type="checkbox"> View from Black's side</label>
-        <label class="check"><input id="animate" type="checkbox" checked> Slide pieces</label>
+        <label class="check" title="Uses [%clk] times, as in lichess and chess.com exports">
+          <input id="clocks" type="checkbox" checked> Show clocks <span class="hint">(if the PGN has them)</span>
+        </label>
+      </div>
+
+      <div class="picker-block">
+        <div class="picker-head">Board <span id="boardName" class="hint"></span></div>
+        <div id="boardPicker" class="picker" role="radiogroup" aria-label="Board"></div>
+      </div>
+      <div class="picker-block">
+        <div class="picker-head">Pieces <span id="pieceName" class="hint"></span></div>
+        <div id="piecePicker" class="picker pieces" role="radiogroup" aria-label="Pieces"></div>
       </div>
 
       <div class="go">
@@ -125,12 +145,13 @@
   <div id="results"></div>
 
   <footer>
-    Pieces by Colin M. L. Burnett (GPLv2+ / CC BY-SA 3.0) via chessground ·
+    Piece sets and board textures from <a href="https://github.com/lichess-org/lila/blob/master/COPYING.md">lichess</a>,
+    by their authors (hover a set for its licence) ·
     <a href="https://github.com/jhlywa/chess.js">chess.js</a> (BSD-2) ·
     <a href="https://github.com/Vanilagy/webm-muxer">webm-muxer</a> (MIT) ·
     <a href="https://github.com/MemeTeam2016/pgn2webm">source</a>
   </footer>
 </main>
-<script type="module" src="app.js?v=2"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

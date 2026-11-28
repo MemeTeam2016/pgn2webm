@@ -1,7 +1,7 @@
 # PGN → WebM
 
-Turn chess games (PGN) into WebM videos: one move per second, a smooth slide for each move,
-last-move highlight, a red glow on a king in check, and player name bars.
+Turn chess games (PGN) into WebM videos: one move per second, last-move highlight, a red glow on a
+king in check, player name bars, and the players' clocks when the PGN has them.
 
 ## Use it online
 
@@ -10,8 +10,18 @@ last-move highlight, a red glow on a king in check, and player name bars.
 Paste a PGN (or open / drop a `.pgn` file), pick the options and press **Make video**.
 Everything runs in your browser; nothing is uploaded. A PGN with several games gives one video per game.
 
-- **Board size**: 480, 720 (recommended) or 1080 px. At 720 px a game takes roughly 20 KB per second of video (a 40-move game is about 1.6 MB).
-- **Seconds per move**, **hold on the final position**, **theme**, **view from Black's side**, **slide pieces**.
+- **Board**: 10 flat colour schemes and 18 textures (wood, marble, metal, …).
+- **Pieces**: 27 sets. Hover a set to see its author and licence.
+- **Show clocks**: uses the `[%clk]` times that lichess and chess.com put in their PGN exports.
+- **Board size**: 480, 720 (recommended) or 1080 px. At 720 px on a flat board, a game takes about
+  11 KB per half-move (a 40-move game is about 1 MB). Textured boards make files roughly 1.5–1.7× bigger.
+- **Seconds per move**, **hold on the final position**, **view from Black's side**.
+
+Your choices are remembered in the browser.
+
+Damaged or unusual PGNs don't stop the page: if a move is illegal or the text is broken, the video
+keeps every legal move up to that point and the page says where it stopped. One bad game in a file
+with several doesn't stop the others.
 
 Videos are encoded with WebCodecs (VP9), so they're made much faster than real time in Chrome, Edge,
 Firefox 130+ and recent Safari. Browsers without WebCodecs fall back to recording in real time.
@@ -21,14 +31,16 @@ Firefox 130+ and recent Safari. Browsers without WebCodecs fall back to recordin
 `pgn2webm.py` does the same thing offline with ffmpeg.
 
 ```
-pip install chess pillow pymupdf imageio-ffmpeg
+pip install chess pillow resvg-py imageio-ffmpeg
 python pgn2webm.py game.pgn                 # -> game.webm
 python pgn2webm.py games.pgn -o videos      # one file per game
-python pgn2webm.py game.pgn --size 1080 --flip --delay 1.5
+python pgn2webm.py game.pgn --size 1080 --flip --delay 1.5 --board wood4 --pieces maestro
+python pgn2webm.py --list                   # boards and piece sets
 ```
 
-Options: `--size`, `--delay`, `--end-hold`, `--flip`, `--no-animate`, `--crf` (lower = better quality, bigger file).
-`imageio-ffmpeg` is only needed if ffmpeg isn't already on your PATH.
+Options: `--size`, `--delay`, `--end-hold`, `--flip`, `--board`, `--pieces`, `--no-clocks`,
+`--crf` (lower = better quality, bigger file). `imageio-ffmpeg` is only needed if ffmpeg isn't
+already on your PATH.
 
 ## Run the web page locally
 
@@ -40,10 +52,50 @@ python -m http.server 8000
 
 then open <http://localhost:8000>.
 
+## Tests
+
+`npm test` (or `node test/fuzz.js [iterations] [seed]`) damages PGNs at random (deleted characters,
+lines and tokens, stray brackets, truncation) and checks the PGN reader never crashes or hangs, and
+only ever keeps legal moves.
+
 ## Credits
 
-- Pieces: Colin M. L. Burnett's set (GPLv2+ / CC BY-SA 3.0), taken from
-  [chessground](https://github.com/lichess-org/chessground) (GPL-3.0).
+Piece sets and board textures come from [lichess](https://github.com/lichess-org/lila), by their
+authors; lichess's full list is in [`licenses/lichess-assets-COPYING.md`](licenses/lichess-assets-COPYING.md).
+Sets under CC BY-NC-SA 4.0 may not be used commercially.
+
+| Pieces | Author | Licence |
+|---|---|---|
+| Cburnett | Colin M. L. Burnett | GPLv2+ |
+| Merida | Armando Hernandez Marroquin | GPLv2+ |
+| California | Jerry S. | CC BY-NC-SA 4.0 |
+| Maestro | sadsnake1 | CC BY-NC-SA 4.0 |
+| Staunty | sadsnake1 | CC BY-NC-SA 4.0 |
+| Cardinal | sadsnake1 | CC BY-NC-SA 4.0 |
+| Fresca | sadsnake1 | CC BY-NC-SA 4.0 |
+| Tatiana | sadsnake1 | CC BY-NC-SA 4.0 |
+| Gioco | sadsnake1 | CC BY-NC-SA 4.0 |
+| Dubrovny | sadsnake1 | CC BY-NC-SA 4.0 |
+| IC pieces | sadsnake1 | CC BY-NC-SA 4.0 |
+| Chessnut | Alexis Luengas | Apache 2.0 |
+| Fantasy | Maurizio Monge | MIT |
+| Spatial | Maurizio Monge | MIT |
+| Celtic | Maurizio Monge | MIT |
+| Cooke | fejfar | CC BY-NC-SA 4.0 |
+| Pirouetti | pirouetti | AGPLv3+ |
+| MPChess | Maxime Chupin | GPLv3+ |
+| Papercut | Nikolay Anzarov | CC BY 4.0 |
+| Totoy | Kosal Sen | CC BY 4.0 |
+| Kiwen-suwi | neverRare | CC BY 4.0 |
+| Anarcandy | caderek | CC BY-NC-SA 4.0 |
+| Caliente | avi | CC BY-NC-SA 4.0 |
+| Shapes | flugsio | CC BY-SA 4.0 |
+| Letter | usolando | AGPLv3+ |
+| Pixel | therealqtpi | AGPLv3+ |
+| RhosGFX | RhosGFX | CC0 1.0 |
+
+- Board textures (Wood, Wood 2, Wood 3, Wood 4, Maple, Maple 2, Olive, Marble, Blue marble, Grey, Metal, Leather, Canvas, Green plastic, Blue 2, Blue 3, Pink pyramid, Purple diagonal): the lila authors and pirouetti, AGPLv3+.
+- Flat colour schemes (Brown, Blue, Green, Tournament, Purple, IC, Gray, Sand, Slate, Rose): plain colours, no licence needed.
 - [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause) for PGN parsing.
 - [webm-muxer](https://github.com/Vanilagy/webm-muxer) (MIT) for writing the WebM file.
 

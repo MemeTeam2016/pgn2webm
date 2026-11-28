@@ -1,0 +1,8 @@
+{
+  "name": "pgn2webm",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/fuzz.js"
+  }
+}

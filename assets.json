@@ -1,0 +1,372 @@
+{
+ "boards": [
+  {
+   "id": "brown",
+   "name": "Brown",
+   "light": "#f0d9b5",
+   "dark": "#b58863"
+  },
+  {
+   "id": "blue",
+   "name": "Blue",
+   "light": "#dee3e6",
+   "dark": "#8ca2ad"
+  },
+  {
+   "id": "green",
+   "name": "Green",
+   "light": "#ffffdd",
+   "dark": "#86a666"
+  },
+  {
+   "id": "tournament",
+   "name": "Tournament",
+   "light": "#eeeed2",
+   "dark": "#769656"
+  },
+  {
+   "id": "purple",
+   "name": "Purple",
+   "light": "#9f90b0",
+   "dark": "#7d4a8d"
+  },
+  {
+   "id": "ic",
+   "name": "IC",
+   "light": "#ececec",
+   "dark": "#c1c18e"
+  },
+  {
+   "id": "gray",
+   "name": "Gray",
+   "light": "#dcdcdc",
+   "dark": "#a3a3a3"
+  },
+  {
+   "id": "sand",
+   "name": "Sand",
+   "light": "#eadfc8",
+   "dark": "#c2a77d"
+  },
+  {
+   "id": "slate",
+   "name": "Slate",
+   "light": "#c7ccd1",
+   "dark": "#6f7c88"
+  },
+  {
+   "id": "rose",
+   "name": "Rose",
+   "light": "#f2dcdc",
+   "dark": "#c48b8b"
+  },
+  {
+   "id": "wood",
+   "name": "Wood",
+   "image": "boards/wood.jpg",
+   "thumb": "boards/thumbs/wood.jpg",
+   "light": "#d7a05a",
+   "dark": "#9b5824"
+  },
+  {
+   "id": "wood2",
+   "name": "Wood 2",
+   "image": "boards/wood2.jpg",
+   "thumb": "boards/thumbs/wood2.jpg",
+   "light": "#977c4e",
+   "dark": "#775d2f"
+  },
+  {
+   "id": "wood3",
+   "name": "Wood 3",
+   "image": "boards/wood3.jpg",
+   "thumb": "boards/thumbs/wood3.jpg",
+   "light": "#bbafa0",
+   "dark": "#825f38"
+  },
+  {
+   "id": "wood4",
+   "name": "Wood 4",
+   "image": "boards/wood4.jpg",
+   "thumb": "boards/thumbs/wood4.jpg",
+   "light": "#be9b65",
+   "dark": "#875b36"
+  },
+  {
+   "id": "maple",
+   "name": "Maple",
+   "image": "boards/maple.jpg",
+   "thumb": "boards/thumbs/maple.jpg",
+   "light": "#e0be92",
+   "dark": "#b46f3b"
+  },
+  {
+   "id": "maple2",
+   "name": "Maple 2",
+   "image": "boards/maple2.jpg",
+   "thumb": "boards/thumbs/maple2.jpg",
+   "light": "#ddbf95",
+   "dark": "#aa7658"
+  },
+  {
+   "id": "olive",
+   "name": "Olive",
+   "image": "boards/olive.jpg",
+   "thumb": "boards/thumbs/olive.jpg",
+   "light": "#aea795",
+   "dark": "#847c6a"
+  },
+  {
+   "id": "marble",
+   "name": "Marble",
+   "image": "boards/marble.jpg",
+   "thumb": "boards/thumbs/marble.jpg",
+   "light": "#7e9580",
+   "dark": "#617961"
+  },
+  {
+   "id": "blue-marble",
+   "name": "Blue marble",
+   "image": "boards/blue-marble.jpg",
+   "thumb": "boards/thumbs/blue-marble.jpg",
+   "light": "#e6e0d4",
+   "dark": "#96a0b0"
+  },
+  {
+   "id": "grey",
+   "name": "Grey",
+   "image": "boards/grey.jpg",
+   "thumb": "boards/thumbs/grey.jpg",
+   "light": "#a9a9a9",
+   "dark": "#888888"
+  },
+  {
+   "id": "metal",
+   "name": "Metal",
+   "image": "boards/metal.jpg",
+   "thumb": "boards/thumbs/metal.jpg",
+   "light": "#b1b1b1",
+   "dark": "#7a7a7a"
+  },
+  {
+   "id": "leather",
+   "name": "Leather",
+   "image": "boards/leather.jpg",
+   "thumb": "boards/thumbs/leather.jpg",
+   "light": "#cecec6",
+   "dark": "#c18c12"
+  },
+  {
+   "id": "canvas2",
+   "name": "Canvas",
+   "image": "boards/canvas2.jpg",
+   "thumb": "boards/thumbs/canvas2.jpg",
+   "light": "#cccfe0",
+   "dark": "#73839d"
+  },
+  {
+   "id": "green-plastic",
+   "name": "Green plastic",
+   "image": "boards/green-plastic.png",
+   "thumb": "boards/thumbs/green-plastic.png",
+   "light": "#f1f6b2",
+   "dark": "#59935d"
+  },
+  {
+   "id": "blue2",
+   "name": "Blue 2",
+   "image": "boards/blue2.jpg",
+   "thumb": "boards/thumbs/blue2.jpg",
+   "light": "#8197ad",
+   "dark": "#5f768a"
+  },
+  {
+   "id": "blue3",
+   "name": "Blue 3",
+   "image": "boards/blue3.jpg",
+   "thumb": "boards/thumbs/blue3.jpg",
+   "light": "#c2ccd6",
+   "dark": "#4676a9"
+  },
+  {
+   "id": "pink-pyramid",
+   "name": "Pink pyramid",
+   "image": "boards/pink-pyramid.png",
+   "thumb": "boards/thumbs/pink-pyramid.png",
+   "light": "#edeebf",
+   "dark": "#f27575"
+  },
+  {
+   "id": "purple-diag",
+   "name": "Purple diagonal",
+   "image": "boards/purple-diag.png",
+   "thumb": "boards/thumbs/purple-diag.png",
+   "light": "#e3d8ee",
+   "dark": "#977cb3"
+  }
+ ],
+ "pieces": [
+  {
+   "id": "cburnett",
+   "name": "Cburnett",
+   "author": "Colin M. L. Burnett",
+   "license": "GPLv2+"
+  },
+  {
+   "id": "merida",
+   "name": "Merida",
+   "author": "Armando Hernandez Marroquin",
+   "license": "GPLv2+"
+  },
+  {
+   "id": "california",
+   "name": "California",
+   "author": "Jerry S.",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "maestro",
+   "name": "Maestro",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "staunty",
+   "name": "Staunty",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "cardinal",
+   "name": "Cardinal",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "fresca",
+   "name": "Fresca",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "tatiana",
+   "name": "Tatiana",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "gioco",
+   "name": "Gioco",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "dubrovny",
+   "name": "Dubrovny",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "icpieces",
+   "name": "IC pieces",
+   "author": "sadsnake1",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "chessnut",
+   "name": "Chessnut",
+   "author": "Alexis Luengas",
+   "license": "Apache 2.0"
+  },
+  {
+   "id": "fantasy",
+   "name": "Fantasy",
+   "author": "Maurizio Monge",
+   "license": "MIT"
+  },
+  {
+   "id": "spatial",
+   "name": "Spatial",
+   "author": "Maurizio Monge",
+   "license": "MIT"
+  },
+  {
+   "id": "celtic",
+   "name": "Celtic",
+   "author": "Maurizio Monge",
+   "license": "MIT"
+  },
+  {
+   "id": "cooke",
+   "name": "Cooke",
+   "author": "fejfar",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "pirouetti",
+   "name": "Pirouetti",
+   "author": "pirouetti",
+   "license": "AGPLv3+"
+  },
+  {
+   "id": "mpchess",
+   "name": "MPChess",
+   "author": "Maxime Chupin",
+   "license": "GPLv3+"
+  },
+  {
+   "id": "papercut",
+   "name": "Papercut",
+   "author": "Nikolay Anzarov",
+   "license": "CC BY 4.0"
+  },
+  {
+   "id": "totoy",
+   "name": "Totoy",
+   "author": "Kosal Sen",
+   "license": "CC BY 4.0"
+  },
+  {
+   "id": "kiwen-suwi",
+   "name": "Kiwen-suwi",
+   "author": "neverRare",
+   "license": "CC BY 4.0"
+  },
+  {
+   "id": "anarcandy",
+   "name": "Anarcandy",
+   "author": "caderek",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "caliente",
+   "name": "Caliente",
+   "author": "avi",
+   "license": "CC BY-NC-SA 4.0"
+  },
+  {
+   "id": "shapes",
+   "name": "Shapes",
+   "author": "flugsio",
+   "license": "CC BY-SA 4.0"
+  },
+  {
+   "id": "letter",
+   "name": "Letter",
+   "author": "usolando",
+   "license": "AGPLv3+"
+  },
+  {
+   "id": "pixel",
+   "name": "Pixel",
+   "author": "therealqtpi",
+   "license": "AGPLv3+"
+  },
+  {
+   "id": "rhosgfx",
+   "name": "RhosGFX",
+   "author": "RhosGFX",
+   "license": "CC0 1.0"
+  }
+ ]
+}
