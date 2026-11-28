@@ -2,3 +2,5 @@ __pycache__/
 *.webm
 .lichess-test.pgn
 .chesscom-test.pgn
+.ep-test.pgn
+.promo-test.pgn

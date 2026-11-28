@@ -75,6 +75,26 @@ check('Termination claiming checkmate when the board isn\'t mate is ignored',
 check('no reason given', ending({ Result: '1-0' }, '1. e4 e5'), '1-0  White wins');
 check('unfinished game shows nothing', ending({ Result: '*' }, '1. e4 e5'), '');
 
+// en passant, both colours: the captured pawn must leave the board
+{
+  const { g, board } = read('[White "A"]\n[Black "B"]\n\n1. e4 a5 2. e5 a4 3. b4 axb3 4. axb3 d5 5. exd6 cxd6 *');
+  check('en passant: all 10 half-moves', g.moves.length, 10);
+  check('en passant: flagged on both captures', g.moves.filter((m) => m.flags.includes('e')).map((m) => m.san), ['axb3', 'exd6']);
+  const after = (n) => { const b = new Chess(g.startFen); g.moves.slice(0, n).forEach((m) => b.move(m.san)); return b; };
+  check('en passant: 3...axb3 removes the b4 pawn', [after(6).get('b4') ?? null, after(6).get('b3')?.color], [null, 'b']);
+  check('en passant: 5.exd6 removes the d5 pawn', [after(9).get('d5') ?? null, after(9).get('d6')?.color], [null, 'w']);
+  check('en passant: final position', board.fen(), 'rnbqkbnr/1p2pppp/3p4/8/8/1P6/2PP1PPP/RNBQKBNR w KQkq - 0 6');
+}
+
+// promotion to every piece, with captures and checks, from a FEN start
+{
+  const { g, board } = read('[White "A"]\n[Black "B"]\n[SetUp "1"]\n[FEN "r3k3/1PP3P1/8/8/8/8/1p4p1/R3K3 w - - 0 1"]\n\n'
+    + '1. bxa8=Q+ Kd7 2. g8=N bxa1=Q+ 3. Kd2 g1=R 4. c8=B+ Kd6 5. Qd5+ Kxd5 *');
+  check('promotion: pieces chosen', g.moves.filter((m) => m.promotion).map((m) => `${m.san}:${m.color}${m.promotion}`),
+    ['bxa8=Q+:wq', 'g8=N:wn', 'bxa1=Q+:bq', 'g1=R:br', 'c8=B+:wb']);
+  check('promotion: final position', board.fen(), '2B3N1/8/8/3k4/8/8/3K4/q5r1 w - - 0 6');
+}
+
 // only the first game is used
 {
   const one = '[White "A"]\n[Black "B"]\n\n1. e4 e5 *';
