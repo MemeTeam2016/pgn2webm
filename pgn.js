@@ -195,6 +195,12 @@ const is960 = (variant) => /960|fischer|freestyle/i.test(variant);
 // Anything shaped like a move ("Ned3", "Nbxd2", "exd6", "e8=Q+", "O-O") is never skipped as header junk.
 const SAN_SHAPE = /^(?:\d+\.+)?(?:[NBRQK][a-h]?[1-8]?x?[a-h][1-8]|[a-h](?:x[a-h])?[1-8](?:=?[NBRQ])?|O-O(?:-O)?)[+#]?[!?]*$/;
 
+// The longest real games run to about 600 half-moves. A PGN with tens of thousands (easy to make,
+// e.g. Nf3 Nf6 Ng1 Ng8 repeated) would freeze the page and ask for a day-long video, so games stop
+// here, and PGN text this big skips chess.js (which reads it all) for the reader below, which stops.
+export const MAX_PLIES = 1000;
+const BIG_PGN = 100 * 1024;
+
 // Lenient reader for PGNs chess.js rejects: keeps every legal move up to the first problem.
 function lenientParse(pgn, { chess960 = false } = {}) {
   const headers = {};
@@ -226,7 +232,7 @@ function lenientParse(pgn, { chess960 = false } = {}) {
   let lastComment = ''; // comments after the final move, e.g. lichess's "{ White resigns. }"
   let stop = null;
   let i = 0;
-  while (i < s.length && !stop) {
+  while (i < s.length && !stop && moves.length <= MAX_PLIES) {
     const ch = s[i];
     if (/\s/.test(ch) || ch === ')' || ch === '}') { i++; continue; } // stray closers
     if (ch === '{') { // comment; a clock in it belongs to the move before
@@ -293,6 +299,7 @@ export function parseGame(pgn, index = 0) {
   }
   try {
     if (is960(variant)) throw new Error('Chess960'); // chess.js can't castle in Chess960: use the reader below
+    if (pgn.length > BIG_PGN) throw new Error('big'); // the reader below stops at MAX_PLIES
     g = strictParse(pgn);
   } catch (strictError) {
     g = lenientParse(pgn, { chess960: is960(variant) });
@@ -307,17 +314,25 @@ export function parseGame(pgn, index = 0) {
     } else if (!g.moves.length && !Object.keys(g.headers).length) {
       void strictError;
       throw new Error(`${label}: couldn't find any moves or game details in it.`);
-    } else if (g.moves.length && !is960(variant)) {
+    } else if (g.moves.length && !is960(variant) && pgn.length <= BIG_PGN) {
       warnings.push(`it has formatting problems, but all ${g.moves.length} half-moves were read`);
     }
   }
   if (!g.moves.length) warnings.push('it has no moves, so the video only shows the starting position');
+  const truncated = g.moves.length > MAX_PLIES;
+  if (truncated) {
+    g.moves = g.moves.slice(0, MAX_PLIES);
+    g.after = g.after.slice(0, MAX_PLIES);
+    g.lastComment = '';
+    warnings.push(`it's extremely long, so the video stops after ${MAX_PLIES} half-moves (move ${MAX_PLIES / 2})`);
+  }
   return {
     headers: g.headers,
     moves: g.moves,
     startFen: g.startFen,
     clocks: clockInfo(g.after, g.headers, g.moves),
     endNote: g.lastComment || '',
+    truncated, // cut short: the final frame mustn't claim the game's result
     warnings: warnings.map((w) => `${label}: ${w}.`),
   };
 }

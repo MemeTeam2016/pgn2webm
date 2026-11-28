@@ -3,8 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Only this site's own files may run or load: no outside scripts, frames, forms or plugins.
+     Videos and previews are blob: URLs made in the page. GitHub Pages can't send headers, so this is a meta tag. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; font-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <title>PGN to WebM</title>
-<link rel="icon" href="pieces/wN.svg">
+<link rel="icon" href="pieces/cburnett/wN.svg">
 <style>
   :root {
     --bg: #1c1b19; --panel: #262421; --line: #3a3733; --fg: #e8e6e3; --dim: #9d9a95;
@@ -152,6 +156,6 @@
     <a href="https://github.com/MemeTeam2016/pgn2webm">source</a>
   </footer>
 </main>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

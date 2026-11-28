@@ -2,7 +2,7 @@
 //   node test/formats.js
 import { readFileSync } from 'node:fs';
 import { Chess } from '../vendor/chess.js';
-import { splitGames, parseGame, resultText, formatClock, firstGame } from '../pgn.js';
+import { splitGames, parseGame, resultText, formatClock, firstGame, MAX_PLIES } from '../pgn.js';
 
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 let failed = 0;
@@ -93,6 +93,18 @@ check('unfinished game shows nothing', ending({ Result: '*' }, '1. e4 e5'), '');
   check('promotion: pieces chosen', g.moves.filter((m) => m.promotion).map((m) => `${m.san}:${m.color}${m.promotion}`),
     ['bxa8=Q+:wq', 'g8=N:wn', 'bxa1=Q+:bq', 'g1=R:br', 'c8=B+:wb']);
   check('promotion: final position', board.fen(), '2B3N1/8/8/3k4/8/8/3K4/q5r1 w - - 0 6');
+}
+
+// absurdly long games are cut at MAX_PLIES quickly, and don't claim the game's result
+{
+  const long = `[Result "1-0"]\n\n${'1. Nf3 Nf6 2. Ng1 Ng8 '.repeat(5000)} 1-0`; // 20,000 half-moves, ~110 KB
+  const t0 = performance.now();
+  const g = parseGame(long);
+  const ms = performance.now() - t0;
+  check('long game: cut at MAX_PLIES', [g.moves.length, g.truncated], [MAX_PLIES, true]);
+  check('long game: says so', /extremely long/.test(g.warnings.join(' ')), true);
+  check('long game: read quickly (under 2 s)', ms < 2000, true);
+  check('normal game: not truncated', read(fixture('lichess.pgn')).g.truncated, false);
 }
 
 // only the first game is used

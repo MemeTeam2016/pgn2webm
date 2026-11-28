@@ -34,6 +34,15 @@ Videos are encoded with WebCodecs (VP9), so they're made much faster than real t
 Firefox 130+ and recent Safari. Browsers without WebCodecs fall back to recording in real time.
 Videos are a constant 30 fps, so they play in VLC and other desktop players as well as in browsers.
 
+## Privacy and security
+
+- The page never uploads anything: the PGN is read and the video made inside your browser, and it
+  loads no outside scripts, fonts, trackers or analytics. A Content-Security-Policy enforces that.
+- PGNs are treated as untrusted: names and comments are only ever drawn as text, damaged or hostile
+  files are fuzz-tested, and games stop after 1,000 half-moves so a giant file can't freeze the page.
+- The Python script strips control characters from anything it prints, so a PGN can't send escape
+  codes to your terminal, and runs ffmpeg without a shell.
+
 ## Command line (Python)
 
 `pgn2webm.py` does the same thing offline with ffmpeg.

@@ -1,5 +1,5 @@
 import { Chess } from './vendor/chess.js';
-import { firstGame, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=9';
+import { firstGame, parseGame, playerLabel, formatClock, resultText } from './pgn.js?v=10';
 import { Muxer, ArrayBufferTarget } from './vendor/webm-muxer.mjs';
 
 const $ = (id) => document.getElementById(id);
@@ -53,7 +53,10 @@ function loadImage(src) {
 }
 
 const pieceSetCache = new Map();
-function loadPieceSet(id) {
+async function loadPieceSet(id) {
+  // only sets from assets.json: the id also comes from saved settings, which anything could have written
+  const { pieces } = await assetsReady;
+  if (!pieces.some((p) => p.id === id)) throw new Error(`Unknown piece set "${String(id).slice(0, 30)}"`);
   if (!pieceSetCache.has(id)) {
     const keys = ['w', 'b'].flatMap((c) => ['P', 'N', 'B', 'R', 'Q', 'K'].map((k) => c + k));
     pieceSetCache.set(id, Promise.all(keys.map((k) => loadImage(`pieces/${id}/${k}.svg`)))
@@ -261,7 +264,7 @@ function* timeline(game, opts) {
     chess = new Chess(m.after); // the recorded position, so Chess960 castling shows as played
     const last = i === game.moves.length - 1;
     const lastMove = { from: m.from, to: m.to };
-    const result = last ? resultText(game.headers, chess, game.endNote) : '';
+    const result = last && !game.truncated ? resultText(game.headers, chess, game.endNote) : '';
     if (clocks && game.clocks.after[i] != null) clocks[m.color] = game.clocks.after[i];
     yield {
       state: { chess, lastMove, label, result, clocks: clocks && { ...clocks } },
@@ -425,6 +428,9 @@ function videoFileName(g) {
   return `${name('White')}_vs_${name('Black')}.webm`;
 }
 
+// "Game 1: it has no moves…" -> "It has no moves…" (the page only ever reads one game)
+const plain = (msg) => msg.replace(/^Game 1: /, '').replace(/^./, (c) => c.toUpperCase());
+
 const ONLY_FIRST = 'This PGN has more than one game, so only the first is used.';
 
 function updateCount() {
@@ -464,7 +470,7 @@ async function showPreview() {
     if (more) notes.push(ONLY_FIRST);
     if (text) {
       game = parseGame(text, 0);
-      notes.push(...game.warnings.map((w) => w.replace(/^Game 1: /, 'The game ')));
+      notes.push(...game.warnings.map((w) => plain(w)));
     }
   } catch (e) {
     problem = e.message.replace(/^Game 1: /, ''); // keep showing the start position
@@ -497,7 +503,7 @@ async function render() {
     setStatus(e.message.replace(/^Game 1: /, ''), 'err', notes);
     return;
   }
-  notes.push(...g.warnings.map((w) => w.replace(/^Game 1: /, 'The game ')));
+  notes.push(...g.warnings.map((w) => plain(w)));
   const opts = options();
   controller = new AbortController();
   $('render').disabled = true;

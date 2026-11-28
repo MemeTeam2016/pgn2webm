@@ -317,6 +317,8 @@ def encode_game(game, out_path, opts, board_cfg, ffmpeg):
     r = Renderer(opts.size, opts.flip, white, black, board_cfg, opts.pieces, not opts.no_clocks)
     board = game.board()
     nodes = list(game.mainline())
+    truncated = len(nodes) > MAX_PLIES
+    nodes = nodes[:MAX_PLIES]
     clocks = starting_clocks(game, nodes)
 
     cmd = [ffmpeg, "-y", "-loglevel", "error",
@@ -342,7 +344,7 @@ def encode_game(game, out_path, opts, board_cfg, ffmpeg):
             num = f"{prev.fullmove_number}." if prev.turn == chess.WHITE else f"{prev.fullmove_number}..."
             board.push(move)
             last = i == len(nodes) - 1
-            result = result_text(game, board, node.comment) if last else ""
+            result = result_text(game, board, node.comment) if last and not truncated else ""
             if clocks is not None and node.clock() is not None:
                 clocks[prev.turn] = node.clock()
             still = r.frame(board, move, f"{num} {san}", result, dict(clocks) if clocks else None)
@@ -356,18 +358,26 @@ def encode_game(game, out_path, opts, board_cfg, ffmpeg):
         raise RuntimeError(f"ffmpeg failed for {out_path}")
 
 
+MAX_PLIES = 1000  # same cap as the web page: the longest real games run to about 600 half-moves
+
+
+def printable(text):
+    """PGN text with control characters removed, so a name can't send escape codes to the terminal."""
+    return re.sub(r"[\x00-\x1f\x7f-\x9f]", "", str(text))
+
+
 def describe_error(game, err):
     """python-chess keeps the moves before a bad one; say in plain words where the video stops."""
     m = re.search(r"(?:illegal|invalid|ambiguous) san: '([^']*)'", str(err))
     if not m:
-        return f"{err} (the video shows the moves read before this)"
+        return printable(f"{err} (the video shows the moves read before this)")
     nodes = list(game.mainline())
     if not nodes:
-        return f"\"{m.group(1)}\" at the first move isn't a legal move, so the video only shows the start"
+        return printable(f"\"{m.group(1)}\" at the first move isn't a legal move, so the video only shows the start")
     last = nodes[-1]
     prev = last.parent.board()
     num = f"{prev.fullmove_number}." if prev.turn == chess.WHITE else f"{prev.fullmove_number}..."
-    return f"\"{m.group(1)}\" after {num} {prev.san(last.move)} isn't a legal move, so the video stops there"
+    return printable(f"\"{m.group(1)}\" after {num} {prev.san(last.move)} isn't a legal move, so the video stops there")
 
 
 def main():
@@ -434,7 +444,7 @@ def main():
     # python-chess plays Crazyhouse, Atomic and so on by their own rules, but the video can't show
     # them properly (pockets, explosions), so only standard chess and Chess960 are made into videos
     if game.board().uci_variant != "chess":
-        sys.exit(f"{game.headers.get('Variant', 'Variant')} games aren't supported; "
+        sys.exit(f"{printable(game.headers.get('Variant', 'Variant'))} games aren't supported; "
                  "only standard chess and Chess960 can be made into videos.")
     if more:
         print("note: this PGN has more than one game, so only the first is used", file=sys.stderr)
@@ -446,7 +456,10 @@ def main():
     for err in game.errors:
         print(f"warning: {describe_error(game, err)}", file=sys.stderr)
     n = len(list(game.mainline_moves()))
-    print(f"{game.headers.get('White', '?')} vs {game.headers.get('Black', '?')} ({n} half-moves) -> {out}")
+    if n > MAX_PLIES:
+        print(f"warning: the game is extremely long, so the video stops after {MAX_PLIES} half-moves", file=sys.stderr)
+    print(f"{printable(game.headers.get('White', '?'))} vs {printable(game.headers.get('Black', '?'))} "
+          f"({min(n, MAX_PLIES)} half-moves) -> {out}")
     board_cfg = next(b for b in assets["boards"] if b["id"] == args.board)
     try:
         encode_game(game, out, args, board_cfg, find_ffmpeg())
