@@ -5,3 +5,4 @@ __pycache__/
 .ep-test.pgn
 .promo-test.pgn
 .c960-test.pgn
+*.stackdump
