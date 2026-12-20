@@ -219,6 +219,12 @@
    "license": "GPLv2+"
   },
   {
+   "id": "alpha",
+   "name": "Alpha",
+   "author": "Eric Bentzen",
+   "license": "free for personal non-commercial use"
+  },
+  {
    "id": "california",
    "name": "California",
    "author": "Jerry S.",

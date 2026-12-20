@@ -30,7 +30,7 @@ const FALLBACK_ASSETS = {
   pieces: [{ id: 'cburnett', name: 'Cburnett', author: 'Colin M. L. Burnett', license: 'GPLv2+' }],
 };
 let assetsProblem = '';
-const assetsReady = fetch('assets.json')
+const assetsReady = fetch('assets.json?v=11')
   .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
   .then((a) => {
     if (!Array.isArray(a?.boards) || !a.boards.length || !Array.isArray(a?.pieces) || !a.pieces.length) {

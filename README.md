@@ -12,7 +12,7 @@ Everything runs in your browser; nothing is uploaded. One game per video: if a P
 only the first is used (and the page says so).
 
 - **Board**: 10 flat colour schemes and 18 textures (wood, marble, metal, …).
-- **Pieces**: 27 sets. Hover a set to see its author and licence.
+- **Pieces**: 28 sets. Hover a set to see its author and licence.
 - **Show clocks**: uses the `[%clk]` times that lichess and chess.com put in their PGN exports.
 - **How the game ended** is shown on the final frame, e.g. "1-0 White wins by resignation", "on time",
   "by checkmate" or "Draw by repetition", from the final position, chess.com's `Termination` header
@@ -83,12 +83,13 @@ only ever keeps legal moves.
 
 Piece sets and board textures come from [lichess](https://github.com/lichess-org/lila), by their
 authors; lichess's full list is in [`licenses/lichess-assets-COPYING.md`](licenses/lichess-assets-COPYING.md).
-Sets under CC BY-NC-SA 4.0 may not be used commercially.
+Alpha and the sets under CC BY-NC-SA 4.0 may not be used commercially.
 
 | Pieces | Author | Licence |
 |---|---|---|
 | Cburnett | Colin M. L. Burnett | GPLv2+ |
 | Merida | Armando Hernandez Marroquin | GPLv2+ |
+| Alpha | Eric Bentzen | Free for personal non-commercial use |
 | California | Jerry S. | CC BY-NC-SA 4.0 |
 | Maestro | sadsnake1 | CC BY-NC-SA 4.0 |
 | Staunty | sadsnake1 | CC BY-NC-SA 4.0 |
